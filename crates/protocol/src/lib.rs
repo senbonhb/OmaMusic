@@ -1,0 +1,190 @@
+//! IPC types shared by the daemon and its clients.
+//!
+//! Transport: one JSON object per line over `$XDG_RUNTIME_DIR/omamusic.sock`.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+pub const SOCKET_NAME: &str = "omamusic.sock";
+
+/// `$OMAMUSIC_SOCK` if set, else `$XDG_RUNTIME_DIR/omamusic.sock`.
+pub fn socket_path() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("OMAMUSIC_SOCK") {
+        return Some(path.into());
+    }
+    std::env::var_os("XDG_RUNTIME_DIR").map(|dir| PathBuf::from(dir).join(SOCKET_NAME))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum QualityTag {
+    Lossless,
+    Compressed,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PlaybackState {
+    Playing,
+    Paused,
+    #[default]
+    Stopped,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Track {
+    pub id: u64,
+    pub path: String,
+    pub title: String,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    #[serde(default)]
+    pub album_artist: Option<String>,
+    #[serde(default)]
+    pub track_no: Option<u32>,
+    #[serde(default)]
+    pub disc_no: Option<u32>,
+    #[serde(default)]
+    pub year: Option<u32>,
+    pub duration_ms: Option<u64>,
+    pub sample_rate: u32,
+    /// `None` for lossy codecs, which have no source bit depth.
+    pub bit_depth: Option<u32>,
+    pub codec: String,
+    pub quality_tag: QualityTag,
+    pub has_video: bool,
+    pub art_path: Option<String>,
+    pub video_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PlayerState {
+    pub state: PlaybackState,
+    pub position_ms: u64,
+    /// 0.0 to 1.0.
+    pub volume: f32,
+    pub bit_perfect: bool,
+    pub track: Option<Track>,
+    /// On a subscription this is only filled when `queue_rev` changes.
+    pub queue: Vec<Track>,
+    pub queue_rev: u64,
+    /// Changes whenever folders, tracks or playlists do; refetch with `library`.
+    pub library_rev: u64,
+    pub scanning: bool,
+    pub queue_index: Option<usize>,
+    /// Most recent playback problem, if any.
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+pub enum Command {
+    /// With paths: replace the queue and play. Without: resume.
+    Play {
+        #[serde(default)]
+        paths: Vec<String>,
+    },
+    Pause,
+    Toggle,
+    Stop,
+    Seek {
+        position_ms: u64,
+    },
+    Next,
+    Prev,
+    SetVolume {
+        volume: f32,
+    },
+    SetBitPerfect {
+        enabled: bool,
+    },
+    Enqueue {
+        paths: Vec<String>,
+    },
+    /// Replace the queue with library tracks and play from `start`.
+    PlayTracks {
+        ids: Vec<u64>,
+        #[serde(default)]
+        start: usize,
+    },
+    EnqueueTracks {
+        ids: Vec<u64>,
+    },
+    /// Play the queue entry at `index`.
+    Jump {
+        index: usize,
+    },
+    Remove {
+        index: usize,
+    },
+    Library,
+    AddFolder {
+        path: String,
+    },
+    RemoveFolder {
+        path: String,
+    },
+    CreatePlaylist {
+        name: String,
+    },
+    DeletePlaylist {
+        id: u64,
+    },
+    SetPlaylist {
+        id: u64,
+        track_ids: Vec<u64>,
+    },
+    /// Stop the daemon and close its clients.
+    Quit,
+    Status,
+    /// Streams a `Response` whenever the state changes.
+    Subscribe,
+    Rescan,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Response {
+    pub ok: bool,
+    /// Error text, or a warning such as rejected files.
+    pub message: Option<String>,
+    pub state: Option<PlayerState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library: Option<Library>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Library {
+    pub folders: Vec<String>,
+    pub tracks: Vec<Track>,
+    pub playlists: Vec<Playlist>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Playlist {
+    pub id: u64,
+    pub name: String,
+    pub track_ids: Vec<u64>,
+}
+
+/// `Response::message` on the last line a subscriber gets before the daemon exits.
+pub const QUIT_MESSAGE: &str = "quit";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wire_format() {
+        assert_eq!(serde_json::to_string(&QualityTag::Lossless).unwrap(), r#""LOSSLESS""#);
+        assert_eq!(serde_json::to_string(&QualityTag::Compressed).unwrap(), r#""COMPRESSED""#);
+        assert_eq!(
+            serde_json::from_str::<Command>(r#"{"cmd":"play"}"#).unwrap(),
+            Command::Play { paths: vec![] }
+        );
+        assert_eq!(
+            serde_json::to_string(&Command::SetVolume { volume: 0.5 }).unwrap(),
+            r#"{"cmd":"set_volume","volume":0.5}"#
+        );
+    }
+}

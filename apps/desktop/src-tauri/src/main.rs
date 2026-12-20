@@ -1,0 +1,130 @@
+//! Main window. All playback and library work happens in `omamusicd`; this
+//! relays commands to its socket and its state back to the webview.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
+use std::process::Stdio;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use omamusic_protocol::{Command, PlayerState, QUIT_MESSAGE, Response};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+
+/// Last state from the subscription, with the queue kept filled in.
+#[derive(Default)]
+struct Latest(Mutex<Option<PlayerState>>);
+
+fn connect() -> Result<UnixStream, String> {
+    let path = omamusic_protocol::socket_path().ok_or("XDG_RUNTIME_DIR is not set")?;
+    UnixStream::connect(path).map_err(|e| format!("cannot reach the audio daemon: {e}"))
+}
+
+fn request(stream: &mut UnixStream, command: &Command) -> Result<(), String> {
+    let line = serde_json::to_string(command).map_err(|e| e.to_string())?;
+    writeln!(stream, "{line}").map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn send(command: Command) -> Result<Response, String> {
+    if command == Command::Subscribe {
+        return Err("already subscribed".into());
+    }
+    let mut stream = connect()?;
+    request(&mut stream, &command)?;
+    let mut reply = String::new();
+    BufReader::new(stream).read_line(&mut reply).map_err(|e| e.to_string())?;
+    serde_json::from_str(&reply).map_err(|e| format!("bad reply from the audio daemon: {e}"))
+}
+
+#[tauri::command]
+fn state(latest: State<Latest>) -> Option<PlayerState> {
+    latest.0.lock().unwrap().clone()
+}
+
+/// Detached, so it outlives the window.
+fn spawn_daemon() {
+    let sibling = std::env::current_exe().ok().map(|exe| exe.with_file_name("omamusicd"));
+    let program = sibling.filter(|p| p.is_file()).unwrap_or_else(|| "omamusicd".into());
+    let spawned = std::process::Command::new(&program)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn();
+    match spawned {
+        Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+        Err(e) => eprintln!("cannot start {}: {e}", program.display()),
+    }
+}
+
+/// Follows the daemon until it asks us to quit, restarting it if it vanishes.
+fn follow(app: AppHandle) {
+    loop {
+        let stream = connect().or_else(|_| {
+            spawn_daemon();
+            std::thread::sleep(Duration::from_millis(600));
+            connect()
+        });
+        if let Ok(mut stream) = stream
+            && request(&mut stream, &Command::Subscribe).is_ok()
+        {
+            for line in BufReader::new(stream).lines() {
+                let Ok(line) = line else { break };
+                let Ok(response) = serde_json::from_str::<Response>(&line) else { break };
+                if response.message.as_deref() == Some(QUIT_MESSAGE) {
+                    return app.exit(0);
+                }
+                let Some(mut state) = response.state else { continue };
+                {
+                    let latest = app.state::<Latest>();
+                    let mut latest = latest.0.lock().unwrap();
+                    if let Some(old) = latest.take()
+                        && state.queue.is_empty()
+                        && old.queue_rev == state.queue_rev
+                    {
+                        state.queue = old.queue;
+                    }
+                    *latest = Some(state.clone());
+                }
+                let _ = app.emit("player", state);
+            }
+        }
+        // A restarted daemon counts revisions from scratch.
+        *app.state::<Latest>().0.lock().unwrap() = None;
+        let _ = app.emit("player", None::<PlayerState>);
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+fn show(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn main() {
+    tauri::Builder::default()
+        // Must come first: a second launch (tray "Open") just reveals the window.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(tauri_plugin_dialog::init())
+        .manage(Latest::default())
+        .invoke_handler(tauri::generate_handler![send, state])
+        .setup(|app| {
+            let handle = app.handle().clone();
+            std::thread::spawn(move || follow(handle));
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("could not start OmaMusic");
+}

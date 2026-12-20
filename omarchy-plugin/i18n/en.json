@@ -1,0 +1,13 @@
+{
+  "tooltip.idle": "OmaMusic",
+  "tooltip.offline": "OmaMusic is not running",
+  "idle": "Nothing playing",
+  "offline": "OmaMusic is not running",
+  "open": "Open OmaMusic",
+  "previous": "Previous",
+  "play": "Play",
+  "pause": "Pause",
+  "next": "Next",
+  "volume": "VOL",
+  "bitPerfect": "Bit-perfect: volume bypassed"
+}

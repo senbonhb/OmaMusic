@@ -1,0 +1,68 @@
+# Builds the package from this source tree: run `makepkg -si` in this directory.
+pkgname=omamusic
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Local-only lossless music player for Omarchy (FLAC, MP3, MP4)"
+arch=('x86_64')
+url="https://github.com/senbonhb/OmaMusic"
+license=('MIT')
+depends=('alsa-lib' 'dbus' 'gcc-libs' 'glibc' 'gtk3' 'hicolor-icon-theme' 'libpipewire' 'webkit2gtk-4.1')
+makedepends=('cargo' 'clang' 'librsvg' 'npm' 'pkgconf')
+checkdepends=('ffmpeg')
+optdepends=('ffmpeg: poster frames for video files'
+            'gst-plugins-good: video in the main window'
+            'gst-plugins-bad: video in the main window'
+            'gst-libav: H.264/AAC video in the main window'
+            'gst-plugin-dav1d: AV1 video in the main window'
+            'discord: show the playing song on your profile'
+            'qt6-multimedia-ffmpeg: video in the bar dropdown')
+install=omamusic.install
+# The bundled SQLite does not link with makepkg's LTO flags.
+options=('!lto' '!debug')
+source=()
+
+prepare() {
+  rm -rf "$srcdir/$pkgname"
+  mkdir -p "$srcdir/$pkgname"
+  tar -C "$startdir/../.." \
+    --exclude=./target --exclude=./testdata --exclude=node_modules --exclude=dist \
+    --exclude=./.git --exclude=./packaging -cf - . | tar -C "$srcdir/$pkgname" -xf -
+  cd "$srcdir/$pkgname"
+  cargo fetch --locked
+  cd apps/desktop
+  npm ci --no-fund --no-audit
+}
+
+build() {
+  cd "$srcdir/$pkgname"
+  (cd apps/desktop && npm run build)
+  export CARGO_TARGET_DIR=target
+  # Keep the builder's home directory out of the shipped binaries.
+  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build"
+  export CFLAGS="${CFLAGS:-} -ffile-prefix-map=$HOME=/build"
+  cargo build --frozen --release -p omamusicd
+  cargo build --frozen --release -p omamusic-desktop
+}
+
+check() {
+  cd "$srcdir/$pkgname"
+  CARGO_TARGET_DIR=target cargo test --frozen --release
+}
+
+package() {
+  cd "$srcdir/$pkgname"
+  local bin
+  for bin in omamusic omamusicd omamusicctl; do
+    install -Dm755 "target/release/$bin" "$pkgdir/usr/bin/$bin"
+  done
+  install -Dm644 "$startdir/omamusic.desktop" "$pkgdir/usr/share/applications/omamusic.desktop"
+  local icons=apps/desktop/src-tauri/icons
+  install -Dm644 "$icons/icon.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/omamusic.png"
+  install -Dm644 "$icons/icon-512.png" "$pkgdir/usr/share/icons/hicolor/512x512/apps/omamusic.png"
+  install -Dm644 "$icons/icon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/omamusic.svg"
+  install -d "$pkgdir/usr/share/omamusic/omarchy-plugin"
+  cp -r omarchy-plugin/. "$pkgdir/usr/share/omamusic/omarchy-plugin/"
+  install -Dm644 contrib/pipewire/omamusic-rates.conf "$pkgdir/usr/share/omamusic/omamusic-rates.conf"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/omamusic/README.md"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/omamusic/LICENSE"
+}

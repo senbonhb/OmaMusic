@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OmaMusic
+Comment=Local lossless music player
+Exec=omamusic
+Icon=omamusic
+Categories=AudioVideo;Audio;Player;
+Keywords=music;flac;mp3;
+StartupWMClass=omamusic
+Terminal=false
