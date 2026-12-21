@@ -30,6 +30,21 @@ Keep the three files in `bin/` together: the app starts `omamusicd` from its own
 
 ## Install
 
+On Ubuntu 24.04+, Debian 13+ or Fedora, take a package from the
+[releases page](https://github.com/senbonhb/OmaMusic/releases) (64-bit Intel/AMD):
+
+```bash
+sudo apt install ./OmaMusic_*_amd64.deb        # Ubuntu, Debian
+sudo dnf install ./OmaMusic-*.x86_64.rpm       # Fedora
+chmod +x OmaMusic_*.AppImage && ./OmaMusic_*.AppImage   # anything else
+```
+
+The AppImage still needs the system's PipeWire and ALSA libraries, and does not put
+`omamusicctl` on your `PATH`. On GNOME, the tray needs the AppIndicator extension. The bar
+dropdown is Omarchy only.
+
+On Arch and Omarchy, build from source:
+
 ```bash
 git clone https://github.com/senbonhb/OmaMusic.git
 cd OmaMusic/packaging/arch && makepkg -si      # system package
@@ -162,7 +177,15 @@ cargo fmt --all                      # formatting
 node scripts/test-plugin-model.mjs   # bar plugin parser test
 node scripts/test-grouping.mjs       # how songs, albums and artists are grouped
 ./scripts/build-binaries.sh          # refresh bin/
+./scripts/package-linux.sh           # .deb, .rpm, AppImage into dist/ (run on Ubuntu 24.04)
 python3 scripts/make-logo.py         # regenerate icons (needs librsvg)
+```
+
+Without an Ubuntu 24.04 machine, build the packages in a container:
+
+```bash
+podman build -t omamusic-build packaging/linux
+mkdir -p dist && podman run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/out" omamusic-build
 ```
 
 `cargo run` builds the UI only if it has not been built. When editing the UI, use
@@ -183,7 +206,7 @@ crates/
     bin/             omamusicctl
 apps/desktop/        window: src-tauri/ (Rust shell), src/ (React UI)
 omarchy-plugin/      bar dropdown (QML)
-packaging/           Arch package, PipeWire sample rate config
+packaging/           Arch package, Linux packages, PipeWire sample rate config
 scripts/             build, install, icons, test media
 vendor/              patched cpal, see vendor/README.md
 ```

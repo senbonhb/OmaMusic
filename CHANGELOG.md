@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.0
+
+### New
+- Packages for other Linux distributions: a `.deb` (Ubuntu 24.04+, Debian 13+), an `.rpm`
+  (Fedora) and an AppImage, 64-bit Intel/AMD. Each includes the window, the background
+  service and `omamusicctl`.
+
+### Notes
+- The AppImage needs the system's PipeWire and ALSA libraries.
+- On GNOME, the tray icon needs the AppIndicator extension. The bar dropdown is Omarchy only.
+- Tested by installing and playing to a silent output in containers; sound and tray on real
+  Ubuntu and Fedora desktops have not been tried.
+
 ## 1.0.0
 
 ### New

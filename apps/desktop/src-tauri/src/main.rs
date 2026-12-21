@@ -46,6 +46,30 @@ fn state(latest: State<Latest>) -> Option<PlayerState> {
     latest.0.lock().unwrap().clone()
 }
 
+/// `value` without the entries inside the AppImage mounted at `image`; `None` if
+/// nothing else was there.
+fn outside<'a>(value: &'a str, image: &str) -> Option<std::borrow::Cow<'a, str>> {
+    if !value.contains(image) {
+        return Some(value.into());
+    }
+    let kept: Vec<&str> = value.split(':').filter(|entry| !entry.is_empty() && !entry.starts_with(image)).collect();
+    (!kept.is_empty()).then(|| kept.join(":").into())
+}
+
+/// An AppImage points library and Python paths into itself. The service runs
+/// system programs such as `curl` and `yt-dlp`, which those would break.
+fn leave_appimage(command: &mut std::process::Command) {
+    let Some(image) = std::env::var("APPDIR").ok().filter(|dir| !dir.is_empty()) else { return };
+    for (name, value) in std::env::vars_os() {
+        let Some(value) = value.to_str() else { continue };
+        match outside(value, &image) {
+            Some(kept) if kept != value => drop(command.env(name, &*kept)),
+            Some(_) => {}
+            None => drop(command.env_remove(name)),
+        }
+    }
+}
+
 /// Detached, so it outlives the window.
 fn spawn_daemon() {
     let exe = std::env::current_exe().ok();
@@ -57,13 +81,9 @@ fn spawn_daemon() {
             (sibling.filter(|p| p.is_file()).unwrap_or_else(|| "omamusicd".into()), &[][..], Stdio::null())
         }
     };
-    let spawned = std::process::Command::new(&program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(stderr)
-        .process_group(0)
-        .spawn();
+    let mut command = std::process::Command::new(&program);
+    leave_appimage(&mut command);
+    let spawned = command.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(stderr).process_group(0).spawn();
     match spawned {
         Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
         Err(e) => eprintln!("cannot start {}: {e}", program.display()),
@@ -144,4 +164,17 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("could not start OmaMusic");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::outside;
+
+    #[test]
+    fn only_the_image_is_taken_out_of_a_path() {
+        let image = "/tmp/.mount_x";
+        assert_eq!(outside("/tmp/.mount_x/usr/bin/:/usr/bin", image).as_deref(), Some("/usr/bin"));
+        assert_eq!(outside("/tmp/.mount_x/usr/lib/:", image), None);
+        assert_eq!(outside("/home/me/lib:", image).as_deref(), Some("/home/me/lib:"));
+    }
 }

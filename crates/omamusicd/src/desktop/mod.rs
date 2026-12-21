@@ -16,8 +16,10 @@ pub fn start(engine: Handle) {
 
 /// Shows the main window; the app itself ignores a second launch beyond that.
 fn open_window() {
+    // Inside an AppImage the window only runs when started through the image.
+    let image = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from);
     let sibling = std::env::current_exe().ok().map(|exe| exe.with_file_name("omamusic"));
-    let program = sibling.filter(|p| p.is_file()).unwrap_or_else(|| "omamusic".into());
+    let program = image.or(sibling).filter(|p| p.is_file()).unwrap_or_else(|| "omamusic".into());
     match std::process::Command::new(&program).spawn() {
         // Reap it so closed windows do not linger as zombies.
         Ok(mut child) => drop(std::thread::spawn(move || child.wait())),

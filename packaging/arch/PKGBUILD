@@ -1,6 +1,6 @@
 # Builds the package from this source tree: run `makepkg -si` in this directory.
 pkgname=omamusic
-pkgver=1.0.0
+pkgver=1.1.0
 pkgrel=1
 pkgdesc="Local music player for Omarchy (FLAC, MP3, MP4, M4A)"
 arch=('x86_64')
