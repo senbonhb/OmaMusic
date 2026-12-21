@@ -3,6 +3,7 @@ import { albumOf, artistOf, artUrl, formatStream, formatTime, hasSound, type Pla
 import { useApp } from "../context";
 import { Cover } from "../components/Cover";
 import { Icon } from "../components/Icon";
+import { Lyrics } from "../components/Lyrics";
 import { QualityBadge } from "../components/QualityBadge";
 
 /** Muted picture slaved to the daemon's clock; the daemon alone makes sound. */
@@ -26,6 +27,7 @@ function SyncedVideo({ player, src, poster, onError }: { player: PlayerState; sr
 export function NowPlaying({ closing, onClose }: { closing: boolean; onClose: () => void }) {
   const { player, run } = useApp();
   const [theater, setTheater] = useState(false);
+  const [showLyrics, setShowLyrics] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const { track } = player;
   const playing = track && player.state !== "stopped";
@@ -34,9 +36,11 @@ export function NowPlaying({ closing, onClose }: { closing: boolean; onClose: ()
   const video = src && src !== failed;
   const art = playing ? artUrl(track) : null;
   const first = (player.queue_index ?? -1) + 1;
+  const theaterOn = theater && !!video;
+  const lyrics = showLyrics && !theaterOn;
 
   return (
-    <div className={`nowplaying ${theater && video ? "theater" : ""} ${closing ? "closing" : ""}`} inert={closing}>
+    <div className={`nowplaying ${theater && video ? "theater" : ""} ${lyrics ? "with-lyrics" : ""} ${closing ? "closing" : ""}`} inert={closing}>
       {/* The blurred artwork tints the page without reading its pixels. */}
       {art && <img className="backdrop" src={art} alt="" />}
       <button className="icon close" title="Close (Esc)" aria-label="Close Now Playing" onClick={onClose}>
@@ -56,13 +60,20 @@ export function NowPlaying({ closing, onClose }: { closing: boolean; onClose: ()
             </p>
             <code className="dim">{formatStream(track)}</code>
             {hasSound(track) && <QualityBadge tag={track.quality_tag} />}
-            {video && (
-              <button className="pill" onClick={() => setTheater(!theater)}>
-                {theater ? "Exit theater" : "Theater"}
-              </button>
-            )}
+            <div className="meta-actions">
+              {video && (
+                <button className="pill" onClick={() => setTheater(!theater)}>
+                  {theater ? "Exit theater" : "Theater"}
+                </button>
+              )}
+              {!theaterOn && (
+                <button className={`pill ${showLyrics ? "solid" : ""}`} aria-pressed={showLyrics} onClick={() => setShowLyrics(!showLyrics)}>
+                  Lyrics
+                </button>
+              )}
+            </div>
             {src && !video && <p className="dim">Video can't be decoded here; showing the cover.</p>}
-            {!theater && player.queue.length > first && (
+            {!theater && !lyrics && player.queue.length > first && (
               <>
                 <h6>Up next</h6>
                 {player.queue.slice(first, first + 4).map((t, i) => (
@@ -78,6 +89,7 @@ export function NowPlaying({ closing, onClose }: { closing: boolean; onClose: ()
               </>
             )}
           </div>
+          {lyrics && <Lyrics player={player} />}
         </>
       ) : (
         <p className="empty">Nothing playing.</p>

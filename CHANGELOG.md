@@ -8,6 +8,8 @@
   supplies the song list; the audio is the official upload found on YouTube.
 - `omamusicctl import <link>` and `omamusicctl cancel-import`.
 - M4A files are now played.
+- Synced lyrics in Now Playing, with the current line centred and click-to-seek. They come from
+  `.lrc` files, tags, or LRCLIB; online lookup can be switched off.
 - **All | Video | FLAC** toggle in Songs, Albums, Artists and playlists.
 - Animated startup: a wall of blocks breaks open to reveal the logo. Click or press a key to skip.
 - Transitions for sections, Now Playing, the queue and notices.
@@ -24,7 +26,7 @@
 - A file added while a scan was running could be dropped from the library.
 
 ### Notes
-- Imports need `yt-dlp` and Node.js; Spotify links also need `curl`.
+- Imports need `yt-dlp` and Node.js; Spotify links and online lyrics need `curl`.
 - YouTube audio is lossy and is not converted to FLAC.
 - Downloading is against YouTube's terms of service. Import only music you have the right to copy.
 - Spotify shows only the first 100 songs of a long playlist.

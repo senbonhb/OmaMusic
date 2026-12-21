@@ -7,11 +7,12 @@
 
 A music player for **Omarchy** (Arch Linux), for people who keep their own music
 files and want them played untouched. Plays `.flac`, `.mp3`, `.mp4` and `.m4a`. No
-accounts and no streaming; the network is used only when you import.
+accounts and no streaming; the network is used only when you import or look up lyrics.
 
 - Native sample rate output, with a bit-perfect option
 - Albums, artists, playlists, queue and video
 - Import YouTube or Spotify playlists as local files
+- Synced lyrics in Now Playing, from your own `.lrc` files and tags or from [LRCLIB](https://lrclib.net)
 - Tray player menu on any desktop, Omarchy bar dropdown, media keys
 - `omamusicctl` for scripting
 
@@ -76,6 +77,13 @@ For video, install the GStreamer plugins:
 ```bash
 sudo pacman -S gst-plugins-good gst-plugins-bad gst-libav gst-plugin-dav1d
 ```
+
+## Lyrics
+
+Press **Lyrics** in Now Playing. A `.lrc` file beside the song (`Song.flac`, `Song.lrc`) or
+lyrics in its tags are used first. Otherwise, while **Search LRCLIB online** is ticked, the
+song's title, artist, album and length are sent to lrclib.net, and the answer is kept for
+offline use. LRCLIB is community-run and lyrics are copyrighted; they are for your own reading.
 
 ## Import from YouTube or Spotify
 

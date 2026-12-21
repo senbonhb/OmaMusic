@@ -4,6 +4,7 @@ pub mod audio;
 pub mod desktop;
 pub mod import;
 pub mod library;
+pub mod lyrics;
 pub mod server;
 
 use crate::audio::engine;

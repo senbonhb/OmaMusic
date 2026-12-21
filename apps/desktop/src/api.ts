@@ -48,7 +48,8 @@ export type ImportStatus = {
 
 export type Playlist = { id: number; name: string; track_ids: number[] };
 export type Library = { folders: string[]; tracks: Track[]; playlists: Playlist[] };
-export type Response = { ok: boolean; message: string | null; state: PlayerState | null; library?: Library };
+export type Lyrics = { path: string; instrumental: boolean; lines: { at_ms: number | null; text: string }[] };
+export type Response = { ok: boolean; message: string | null; state: PlayerState | null; library?: Library; lyrics?: Lyrics };
 export type Command = { cmd: string } & Record<string, unknown>;
 
 export const request = (command: Command) => invoke<Response>("send", { command });

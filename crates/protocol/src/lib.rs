@@ -164,6 +164,10 @@ pub enum Command {
         url: String,
     },
     CancelImport,
+    /// Words for the current track. `online` allows asking the lyrics service.
+    Lyrics {
+        online: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -174,6 +178,24 @@ pub struct Response {
     pub state: Option<PlayerState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library: Option<Library>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lyrics: Option<Lyrics>,
+}
+
+/// No lines and not instrumental means none were found.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Lyrics {
+    /// The track these belong to, in case another has started meanwhile.
+    pub path: String,
+    pub instrumental: bool,
+    pub lines: Vec<LyricsLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LyricsLine {
+    /// When it is sung; `None` for untimed lyrics.
+    pub at_ms: Option<u64>,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

@@ -1,4 +1,4 @@
-//! Preferences that survive a restart.
+//! Preferences and downloaded lyrics: what survives a restart besides the library.
 
 use super::Library;
 
@@ -31,6 +31,23 @@ impl Library {
         let db = self.0.db.lock().unwrap();
         if let Err(e) = db.execute("INSERT OR REPLACE INTO settings VALUES (?1, ?2)", [key, value]) {
             eprintln!("cannot save {key}: {e}");
+        }
+    }
+}
+
+impl Library {
+    /// A downloaded reply for `song`. "Not found" is asked again after a week.
+    pub fn cached_lyrics(&self, song: &str) -> Option<String> {
+        let db = self.0.db.lock().unwrap();
+        let sql = "SELECT reply FROM lyrics WHERE song = ?1 AND (reply != 'null' OR saved > unixepoch() - 604800)";
+        db.query_row(sql, [song], |r| r.get(0)).ok()
+    }
+
+    pub fn cache_lyrics(&self, song: &str, reply: &str) {
+        let db = self.0.db.lock().unwrap();
+        let sql = "INSERT OR REPLACE INTO lyrics (song, reply) VALUES (?1, ?2)";
+        if let Err(e) = db.execute(sql, [song, reply]) {
+            eprintln!("cannot save lyrics: {e}");
         }
     }
 }

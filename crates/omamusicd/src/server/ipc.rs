@@ -14,6 +14,7 @@ use omamusic_protocol::{Command, PlayerState, QUIT_MESSAGE, Response, Track};
 use crate::audio::engine::{Handle, Request};
 use crate::import::{self, Importer};
 use crate::library::Library;
+use crate::lyrics;
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
 
@@ -171,6 +172,12 @@ fn execute(command: Command, engine: &Handle, library: &Library, importer: &Impo
             let data = library.snapshot()?;
             return Ok(Response { library: Some(data), ..success(engine.call(Request::Status)?, None) });
         }
+        Command::Lyrics { online } => {
+            let state = engine.call(Request::Status)?;
+            let Some(track) = state.track.as_ref() else { return Ok(failure("nothing is playing".into())) };
+            let words = lyrics::find(library, track, online)?;
+            return Ok(Response { lyrics: Some(words), ..success(state, None) });
+        }
         Command::Import { url } => {
             importer.start(&url)?;
             Request::Status
@@ -228,11 +235,11 @@ fn probe_all(paths: &[String], library: &Library) -> (Vec<Track>, Option<String>
 }
 
 fn success(state: PlayerState, message: Option<String>) -> Response {
-    Response { ok: true, message, state: Some(state), library: None }
+    Response { ok: true, message, state: Some(state), library: None, lyrics: None }
 }
 
 fn failure(message: String) -> Response {
-    Response { ok: false, message: Some(message), state: None, library: None }
+    Response { ok: false, message: Some(message), state: None, library: None, lyrics: None }
 }
 
 fn send(writer: &mut UnixStream, response: &Response) -> Result<()> {

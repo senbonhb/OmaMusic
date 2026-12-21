@@ -643,3 +643,47 @@ cp '{source}' "$2/Song [$id].m4a"
     import();
     assert!(!std::fs::read_to_string(&log).unwrap().contains("Kept"));
 }
+
+#[test]
+fn lyrics_come_from_files_first_and_are_downloaded_once() {
+    let daemon = Daemon::start("lyrics");
+    let dir = daemon.socket.with_extension("music");
+    let song = dir.join("song.flac");
+    let status = Process::new("ffmpeg")
+        .args(["-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=duration=30"])
+        .args(["-metadata", "title=Words", "-metadata", "artist=Band"])
+        .arg(&song)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let log = daemon.socket.with_extension("requests");
+    let _ = std::fs::remove_file(&log);
+    // The exact lookup knows nothing; the search has one result of the wrong length and one that fits.
+    stand_in(
+        &daemon.socket.with_extension("curl"),
+        &format!(
+            r#"for last; do :; done
+echo "$last" >> '{}'
+case "$last" in
+  */get) printf '{{}}\n404' ;;
+  *) printf '[{{"duration":200,"syncedLyrics":"[00:01.00]other"}},{{"duration":30,"syncedLyrics":"[00:02.00]mine"}}]\n200' ;;
+esac"#,
+            log.display()
+        ),
+    );
+    daemon.send(Command::Play { paths: vec![song.to_str().unwrap().into()] });
+    daemon.until("playing", |s| s.track.is_some());
+    let ask = |online| daemon.send(Command::Lyrics { online }).lyrics.unwrap();
+
+    assert!(ask(false).lines.is_empty(), "nothing is looked up with online off");
+    assert!(!log.exists());
+    let found = ask(true);
+    assert_eq!(found.lines.len(), 1);
+    assert_eq!((found.lines[0].at_ms, found.lines[0].text.as_str()), (Some(2000), "mine"));
+    assert_eq!(found.path, song.to_str().unwrap());
+    assert_eq!(ask(false), found, "kept after the first download");
+    assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 2);
+
+    std::fs::write(song.with_extension("lrc"), "[00:03.00]from my file").unwrap();
+    assert_eq!(ask(true).lines[0].text, "from my file");
+}

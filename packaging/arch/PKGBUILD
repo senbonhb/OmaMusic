@@ -12,7 +12,7 @@ checkdepends=('ffmpeg')
 optdepends=('ffmpeg: poster frames for video files, and YouTube import'
             'yt-dlp: import YouTube and Spotify playlists'
             'nodejs: import YouTube and Spotify playlists'
-            'curl: import Spotify playlists'
+            'curl: import Spotify playlists and look up lyrics'
             'gst-plugins-good: video in the main window'
             'gst-plugins-bad: video in the main window'
             'gst-libav: H.264/AAC video in the main window'
