@@ -7,11 +7,12 @@
 
 A music player for **Omarchy** (Arch Linux), for people who keep their own music
 files and want them played untouched. Plays `.flac`, `.mp3`, `.mp4` and `.m4a`. No
-accounts and no streaming; the network is used only when you import or look up lyrics.
+streaming; the network is used only when you import, look up lyrics, or switch Soulseek on.
 
 - Native sample rate output, with a bit-perfect option
 - Albums, artists, playlists, queue and video
 - Import YouTube or Spotify playlists as local files
+- **FLAC search and download** over Soulseek, with sharing back ([details](#flac-from-soulseek))
 - Synced lyrics in Now Playing, from your own `.lrc` files and tags or from [LRCLIB](https://lrclib.net)
 - Tray player menu on any desktop, Omarchy bar dropdown, media keys
 - `omamusicctl` for scripting
@@ -110,6 +111,45 @@ conversion can make it so. Downloading is against YouTube's terms of service; im
 music you have the right to copy. If imports start failing, update `yt-dlp`. At most 500
 songs are taken from a YouTube playlist.
 
+## FLAC from Soulseek
+
+Search, download and share lossless music on [Soulseek](https://www.slsknet.org), a
+peer-to-peer network, from the **Discover** page. It is off until you switch it on.
+
+**Turn it on.** Open **Discover** and tick **Soulseek FLAC downloads**. There is no login: an
+account is made for you and kept in `~/.config/omamusic/soulseek.toml`, readable only by you.
+Once it says *Signed in*, you can search.
+
+**Search.** Only FLAC files are listed, with bit depth and sample rate where the sharer states
+them, size, and whether the sharer is free now or has a queue. Switch between two views:
+
+- **List**: one row per folder; open it to see the files.
+- **Grid**: a tile per folder, square for several songs and round for one. Click a tile for its
+  files. Only songs that match your search are listed, so a round tile may be one song out of
+  a larger album.
+
+**Download.** Take one file or the whole folder, watch the progress, or cancel. Each file is
+checked to be real FLAC, saved to `~/Music/OmaMusic/<folder>/` and added to your library. It
+then appears under the **FLAC** toggle like any other song.
+
+**Share.** Other users see only `~/Music/OmaMusic Shared/`. Nothing goes there by itself:
+press the share button on a FLAC song (shown while the switch is on), or put files in the
+folder yourself. To stop sharing a file, delete it from that folder. Shared copies are not
+listed in your library a second time.
+
+**Know before you use it**
+
+- Others see your IP address, as with any peer-to-peer network.
+- You stay signed in and sharing while the switch is on, even with the window closed. Turn it
+  off, or quit OmaMusic, to disconnect.
+- Results do not say what is free to copy. Check a release's licence before you download or
+  share it.
+- Names and tags are the sharer's own and can be wrong. The app checks that a file is FLAC,
+  not which song it is; compare its length with the official track list if it matters.
+- Other users connect to you on TCP port 2234. With a firewall blocking it, some of them may
+  be unreachable.
+- A rare search can come back empty; try fewer or broader words.
+
 ## Develop
 
 Needs Rust 1.92+, Node.js, `clang`, `pkgconf`, `ffmpeg` (tests) and the libraries above.
@@ -138,6 +178,7 @@ crates/
     library/         database, folder scanning, tags, playlists
     server/          command socket, video stream
     import/          YouTube and Spotify links, downloads through yt-dlp
+    discover/        Soulseek account, search, downloads and sharing
     desktop/         tray icon, media keys
     bin/             omamusicctl
 apps/desktop/        window: src-tauri/ (Rust shell), src/ (React UI)

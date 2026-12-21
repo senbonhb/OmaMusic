@@ -5,6 +5,8 @@ const PATHS = {
   song: "M4 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0M10 18V5l10-2v12M14 15a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
   folder: "M3 6h6l2 2h10v11H3z",
   list: "M4 6h16M4 12h16M4 18h10",
+  discover: "M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18",
+  share: "M12 15V4M7 9l5-5 5 5M5 14v6h14v-6",
   search: "M4 11a7 7 0 1 0 14 0 7 7 0 1 0-14 0M16 16l5 5",
   play: "M7 4v16l13-8z",
   pause: "M7 5h3v14H7zM14 5h3v14h-3z",

@@ -33,7 +33,39 @@ export type PlayerState = {
   queue_index: number | null;
   error: string | null;
   import?: ImportStatus;
+  /** Absent while the Soulseek switch is off. */
+  discover?: DiscoverStatus;
 };
+
+export type DiscoverStatus = {
+  ready: boolean;
+  username: string;
+  error: string | null;
+  searching: boolean;
+  results_rev: number;
+  downloads: Download[];
+  shared_files: number;
+  shared_folder: string;
+};
+
+export type Download = {
+  id: number;
+  name: string;
+  done: number;
+  size: number;
+  state: "queued" | "downloading" | "done" | "failed";
+  note: string | null;
+};
+
+export type RemoteFile = {
+  id: number;
+  name: string;
+  size: number;
+  seconds: number | null;
+  sample_rate: number | null;
+  bit_depth: number | null;
+};
+export type Folder = { user: string; name: string; free: boolean; speed: number; files: RemoteFile[] };
 
 /** An import: its progress, or how the last one ended. */
 export type ImportStatus = {
@@ -49,7 +81,7 @@ export type ImportStatus = {
 export type Playlist = { id: number; name: string; track_ids: number[] };
 export type Library = { folders: string[]; tracks: Track[]; playlists: Playlist[] };
 export type Lyrics = { path: string; instrumental: boolean; lines: { at_ms: number | null; text: string }[] };
-export type Response = { ok: boolean; message: string | null; state: PlayerState | null; library?: Library; lyrics?: Lyrics };
+export type Response = { ok: boolean; message: string | null; state: PlayerState | null; library?: Library; lyrics?: Lyrics; found?: Folder[] };
 export type Command = { cmd: string } & Record<string, unknown>;
 
 export const request = (command: Command) => invoke<Response>("send", { command });

@@ -104,6 +104,10 @@ impl Library {
 /// Collects playable files, noting every directory that cannot be read.
 fn walk(dir: &Path, visited: &mut HashSet<PathBuf>, files: &mut Vec<PathBuf>, unreadable: &mut Vec<PathBuf>) {
     let Ok(real) = dir.canonicalize() else { return unreadable.push(dir.to_path_buf()) };
+    // What is shared is a copy of songs that are already listed.
+    if crate::discover::share_dir().is_ok_and(|shared| shared == dir) {
+        return;
+    }
     // Guards against symlink loops and overlapping folders.
     if !visited.insert(real) {
         return;

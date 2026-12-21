@@ -13,6 +13,7 @@ import { Transport } from "./components/Transport";
 import { TrackTable } from "./components/TrackTable";
 import { Albums } from "./views/Albums";
 import { Artists } from "./views/Artists";
+import { Discover } from "./views/Discover";
 import { Folders } from "./views/Folders";
 import { NowPlaying } from "./views/NowPlaying";
 import { PlaylistView } from "./views/Playlists";
@@ -91,7 +92,10 @@ export default function App() {
       if (e.key === "/" || (e.ctrlKey && e.key === "f")) {
         e.preventDefault();
         // The field is inert under Now Playing until the close has rendered.
-        flushSync(() => setNowPlaying(false));
+        flushSync(() => {
+          setNowPlaying(false);
+          setPage((p) => (p === "Discover" ? "Songs" : p));
+        });
         search.current?.focus();
       } else if (e.ctrlKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
         e.preventDefault();
@@ -154,7 +158,8 @@ export default function App() {
                 )}
                 <h1>{section ?? "Playlist"}</h1>
               </div>
-              <div className="filters">
+              {/* Discover searches the network, with its own field. */}
+              <div className="filters" hidden={section === "Discover"}>
                 {section !== "Folders" && <KindToggle value={kind} onChange={(k) => setKinds({ ...kinds, [page]: k })} />}
                 <label className="search">
                   <Icon name="search" />
@@ -191,6 +196,7 @@ export default function App() {
               {!hidden && section === "Albums" && <Albums tracks={shown} open={open} onOpen={setOpen} />}
               {!hidden && section === "Artists" && <Artists tracks={shown} open={open} onOpen={setOpen} />}
               {section === "Folders" && <Folders />}
+              {section === "Discover" && <Discover />}
               {list && <PlaylistView list={list} kind={kind} />}
             </section>
           </main>

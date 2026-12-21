@@ -12,6 +12,7 @@ use anyhow::{Context, Result, bail};
 use omamusic_protocol::{Command, PlayerState, QUIT_MESSAGE, Response, Track};
 
 use crate::audio::engine::{Handle, Request};
+use crate::discover::Discover;
 use crate::import::{self, Importer};
 use crate::library::Library;
 use crate::lyrics;
@@ -55,13 +56,15 @@ impl Server {
 
     pub fn run(self, engine: Handle, library: Library) -> Result<()> {
         let importer = Importer::new(library.clone());
+        let discover = Discover::new(library.clone());
         for stream in self.listener.incoming() {
             let stream = stream?;
             let engine = engine.clone();
             let library = library.clone();
             let importer = importer.clone();
+            let discover = discover.clone();
             std::thread::spawn(move || {
-                if let Err(e) = serve(stream, &engine, &library, &importer) {
+                if let Err(e) = serve(stream, &engine, &library, &importer, &discover) {
                     // Clients hanging up is routine.
                     if e.downcast_ref::<std::io::Error>().is_none() {
                         eprintln!("ipc: {e:#}");
@@ -73,7 +76,13 @@ impl Server {
     }
 }
 
-fn serve(stream: UnixStream, engine: &Handle, library: &Library, importer: &Importer) -> Result<()> {
+fn serve(
+    stream: UnixStream,
+    engine: &Handle,
+    library: &Library,
+    importer: &Importer,
+    discover: &Discover,
+) -> Result<()> {
     let mut writer = stream.try_clone()?;
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
@@ -86,12 +95,13 @@ fn serve(stream: UnixStream, engine: &Handle, library: &Library, importer: &Impo
             bail!("request line too long");
         }
         match serde_json::from_str::<Command>(&line) {
-            Ok(Command::Subscribe) => return subscribe(&mut writer, engine, importer),
+            Ok(Command::Subscribe) => return subscribe(&mut writer, engine, importer, discover),
             Ok(command) => {
                 let mut response =
-                    execute(command, engine, library, importer).unwrap_or_else(|e| failure(format!("{e:#}")));
+                    execute(command, engine, library, importer, discover).unwrap_or_else(|e| failure(format!("{e:#}")));
                 if let Some(state) = &mut response.state {
                     state.import = importer.status();
+                    state.discover = discover.status();
                 }
                 send(&mut writer, &response)?;
             }
@@ -100,7 +110,7 @@ fn serve(stream: UnixStream, engine: &Handle, library: &Library, importer: &Impo
     }
 }
 
-fn subscribe(writer: &mut UnixStream, engine: &Handle, importer: &Importer) -> Result<()> {
+fn subscribe(writer: &mut UnixStream, engine: &Handle, importer: &Importer, discover: &Discover) -> Result<()> {
     let mut last: Option<PlayerState> = None;
     let mut sent_rev = None;
     let mut quiet = 0;
@@ -111,6 +121,7 @@ fn subscribe(writer: &mut UnixStream, engine: &Handle, importer: &Importer) -> R
         }
         let mut state = engine.call(Request::Status)?;
         state.import = importer.status();
+        state.discover = discover.status();
         quiet += 1;
         // The periodic resend notices clients that left while nothing changed.
         if last.as_ref() != Some(&state) || quiet >= 20 {
@@ -126,7 +137,13 @@ fn subscribe(writer: &mut UnixStream, engine: &Handle, importer: &Importer) -> R
     }
 }
 
-fn execute(command: Command, engine: &Handle, library: &Library, importer: &Importer) -> Result<Response> {
+fn execute(
+    command: Command,
+    engine: &Handle,
+    library: &Library,
+    importer: &Importer,
+    discover: &Discover,
+) -> Result<Response> {
     let mut warning = None;
     let request = match command {
         Command::Play { paths } if paths.is_empty() => Request::Resume,
@@ -186,6 +203,30 @@ fn execute(command: Command, engine: &Handle, library: &Library, importer: &Impo
             import::cancel();
             Request::Status
         }
+        Command::Discover { enabled } => {
+            discover.set_enabled(enabled)?;
+            Request::Status
+        }
+        Command::DiscoverSearch { query } => {
+            discover.search(&query)?;
+            Request::Status
+        }
+        Command::DiscoverResults => {
+            let found = Some(discover.results());
+            return Ok(Response { found, ..success(engine.call(Request::Status)?, None) });
+        }
+        Command::DiscoverDownload { ids } => {
+            discover.download(&ids)?;
+            Request::Status
+        }
+        Command::DiscoverCancel { id } => {
+            discover.cancel(id);
+            Request::Status
+        }
+        Command::Share { id } => {
+            warning = Some(discover.share(id)?);
+            Request::Status
+        }
         Command::Rescan => {
             library.rescan();
             Request::Status
@@ -235,11 +276,11 @@ fn probe_all(paths: &[String], library: &Library) -> (Vec<Track>, Option<String>
 }
 
 fn success(state: PlayerState, message: Option<String>) -> Response {
-    Response { ok: true, message, state: Some(state), library: None, lyrics: None }
+    Response { ok: true, message, state: Some(state), library: None, lyrics: None, found: None }
 }
 
 fn failure(message: String) -> Response {
-    Response { ok: false, message: Some(message), state: None, library: None, lyrics: None }
+    Response { ok: false, message: Some(message), state: None, library: None, lyrics: None, found: None }
 }
 
 fn send(writer: &mut UnixStream, response: &Response) -> Result<()> {

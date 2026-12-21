@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 
 pub mod audio;
 pub mod desktop;
+pub mod discover;
 pub mod import;
 pub mod library;
 pub mod lyrics;

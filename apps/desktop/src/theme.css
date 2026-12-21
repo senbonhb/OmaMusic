@@ -62,6 +62,7 @@ header { height: var(--head); flex: none; display: flex; justify-content: space-
 .title .icon { margin-left: -8px; }
 header h1 { font-size: 24px; white-space: nowrap; }
 .filters { display: flex; align-items: center; gap: 8px; }
+.filters[hidden] { display: none; }
 .kinds { height: 32px; display: flex; padding: 2px; background: var(--raised); border-radius: var(--radius); }
 .kinds button { padding: 0 12px; font-weight: 600; color: var(--dim); }
 .kinds button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
@@ -119,6 +120,29 @@ tr:hover .actions > :disabled, tr:focus-within .actions > :disabled { opacity: 0
 select { appearance: none; -webkit-appearance: none; width: 32px; height: 32px; text-align: center; cursor: pointer; border-radius: var(--radius); vertical-align: top; }
 select:hover { background: var(--track); }
 option { background: var(--panel); }
+
+.discover { padding-bottom: 24px; }
+.discover .views { justify-content: flex-end; padding-block: 8px; }
+.discover .views .pill { margin-right: auto; }
+.discover .opened > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tile { display: grid; place-items: center; font-size: 40px; font-weight: 700; text-transform: uppercase; }
+.discover > p, .discover details, .discover ul { padding: 0 24px; }
+.discover .switch { display: flex; align-items: center; gap: 8px; padding: 0 24px 8px; font-weight: 600; }
+.discover .switch input { width: 16px; height: 16px; }
+.discover .toolbar input { flex: 1; min-width: 0; max-width: 480px; height: 36px; padding: 0 12px; background: var(--raised); border-radius: var(--radius); }
+.discover .toolbar > span { margin-left: 0; }
+.discover details { margin-top: 8px; }
+.discover summary { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.discover summary > div { flex: 1; min-width: 0; }
+.discover li { display: flex; align-items: center; gap: 12px; min-height: 40px; }
+.discover li > span:first-child, .discover summary strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.discover summary strong { display: block; }
+.discover li .dim { flex: none; font-variant-numeric: tabular-nums; }
+.discover > p[role="status"] { padding-block: 8px 12px; }
+.discover progress { appearance: none; -webkit-appearance: none; width: 120px; height: 4px; border: 0; background: var(--track); }
+.discover progress::-webkit-progress-bar { background: var(--track); }
+.discover progress::-webkit-progress-value { background: var(--accent); }
+.discover ul.downloads { padding-bottom: 8px; }
 
 .folders ul { padding: 0 16px; }
 .folders li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 8px; border-bottom: 1px solid var(--line); }

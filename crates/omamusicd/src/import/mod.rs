@@ -261,7 +261,7 @@ fn download(video: &str, folder: &Path) -> Result<PathBuf> {
 }
 
 /// The music folder; each source has its own folder inside.
-fn downloads_root() -> Result<PathBuf> {
+pub(crate) fn downloads_root() -> Result<PathBuf> {
     let music = std::env::var_os("OMAMUSIC_MUSIC_DIR")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Music")));

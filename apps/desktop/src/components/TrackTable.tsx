@@ -76,6 +76,16 @@ export function TrackTable({ tracks, actions, onPlay, currentIndex, albumOrder }
                     >
                       <Icon name="add" />
                     </button>
+                    {player.discover && t.codec === "flac" && (
+                      <button
+                        className="icon"
+                        title="Share on Soulseek"
+                        aria-label={`Share ${t.title} on Soulseek`}
+                        onClick={() => run({ cmd: "share", id: t.id })}
+                      >
+                        <Icon name="share" />
+                      </button>
+                    )}
                     <select
                         aria-label={`Add ${t.title} to playlist`}
                         value=""

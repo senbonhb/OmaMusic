@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.0.0
+
+### New
+- **FLAC from Soulseek.** A new **Discover** page, off until you switch it on:
+  - No login; an account is made for you and saved on your computer.
+  - Search for FLAC only, with quality, size and whether the sharer is free.
+  - View results as a list, or as a grid with squares for albums and circles for single songs.
+  - Download one song or a whole folder, with progress and cancel. Each file is checked to be
+    real FLAC and added to your library.
+  - Share back from `~/Music/OmaMusic Shared/` only, using the share button on a FLAC song.
+- **Synced lyrics** in Now Playing, with the current line centred and click-to-seek. They come
+  from `.lrc` files, tags, or LRCLIB; online lookup can be switched off.
+
+### Notes
+- Soulseek is peer to peer: other users see your IP address, and you stay signed in and sharing
+  while the switch is on, even with the window closed. Quit OmaMusic to stop.
+- Search results do not say what is free to copy. Check a release's licence before you download
+  or share it.
+- Names and tags on downloaded files are the sharer's own and can be wrong.
+- Online lyrics send the song's title, artist, album and length to lrclib.net.
+- Building from source now needs Rust 1.91 or newer.
+
 ## 0.1.2
 
 ### New
@@ -8,8 +30,6 @@
   supplies the song list; the audio is the official upload found on YouTube.
 - `omamusicctl import <link>` and `omamusicctl cancel-import`.
 - M4A files are now played.
-- Synced lyrics in Now Playing, with the current line centred and click-to-seek. They come from
-  `.lrc` files, tags, or LRCLIB; online lookup can be switched off.
 - **All | Video | FLAC** toggle in Songs, Albums, Artists and playlists.
 - Animated startup: a wall of blocks breaks open to reveal the logo. Click or press a key to skip.
 - Transitions for sections, Now Playing, the queue and notices.
@@ -26,7 +46,7 @@
 - A file added while a scan was running could be dropped from the library.
 
 ### Notes
-- Imports need `yt-dlp` and Node.js; Spotify links and online lyrics need `curl`.
+- Imports need `yt-dlp` and Node.js; Spotify links also need `curl`.
 - YouTube audio is lossy and is not converted to FLAC.
 - Downloading is against YouTube's terms of service. Import only music you have the right to copy.
 - Spotify shows only the first 100 songs of a long playlist.

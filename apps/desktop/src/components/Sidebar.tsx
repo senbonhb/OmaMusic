@@ -3,8 +3,8 @@ import { useApp } from "../context";
 import logo from "../logo.svg";
 import { Icon, type IconName } from "./Icon";
 
-export const SECTIONS = ["Albums", "Artists", "Songs", "Folders"] as const;
-const ICONS: Record<(typeof SECTIONS)[number], IconName> = { Albums: "albums", Artists: "artist", Songs: "song", Folders: "folder" };
+export const SECTIONS = ["Albums", "Artists", "Songs", "Folders", "Discover"] as const;
+const ICONS: Record<(typeof SECTIONS)[number], IconName> = { Albums: "albums", Artists: "artist", Songs: "song", Folders: "folder", Discover: "discover" };
 
 /** A section name, or a playlist's id. */
 export type Page = (typeof SECTIONS)[number] | number;

@@ -77,6 +77,66 @@ pub struct PlayerState {
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub import: Option<ImportStatus>,
+    /// `None` while the Soulseek switch is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discover: Option<DiscoverStatus>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DiscoverStatus {
+    /// Signed in. Neither this nor `error` means still connecting.
+    pub ready: bool,
+    pub username: String,
+    pub error: Option<String>,
+    pub searching: bool,
+    /// Changes when the search results do; refetch with `discover_results`.
+    pub results_rev: u64,
+    pub downloads: Vec<Download>,
+    /// What other users can download from us.
+    pub shared_files: u32,
+    pub shared_folder: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DownloadState {
+    Queued,
+    Downloading,
+    Done,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Download {
+    pub id: u64,
+    pub name: String,
+    pub done: u64,
+    pub size: u64,
+    pub state: DownloadState,
+    pub note: Option<String>,
+}
+
+/// One user's folder holding FLAC files that match a search.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Folder {
+    pub user: String,
+    pub name: String,
+    /// The user has an upload slot free.
+    pub free: bool,
+    /// Bytes per second, as the user reports it.
+    pub speed: u32,
+    pub files: Vec<RemoteFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RemoteFile {
+    /// Names the file in `discover_download`.
+    pub id: u64,
+    pub name: String,
+    pub size: u64,
+    pub seconds: Option<u32>,
+    pub sample_rate: Option<u32>,
+    pub bit_depth: Option<u32>,
 }
 
 /// Progress of a YouTube import, or how the last one ended.
@@ -168,6 +228,25 @@ pub enum Command {
     Lyrics {
         online: bool,
     },
+    /// The Soulseek switch.
+    Discover {
+        enabled: bool,
+    },
+    DiscoverSearch {
+        query: String,
+    },
+    DiscoverResults,
+    DiscoverDownload {
+        ids: Vec<u64>,
+    },
+    /// Stop a download, or clear one that has ended.
+    DiscoverCancel {
+        id: u64,
+    },
+    /// Copy a library FLAC into the shared folder.
+    Share {
+        id: u64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -180,6 +259,8 @@ pub struct Response {
     pub library: Option<Library>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lyrics: Option<Lyrics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found: Option<Vec<Folder>>,
 }
 
 /// No lines and not instrumental means none were found.

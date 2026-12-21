@@ -19,5 +19,6 @@ notify-debouncer-full.workspace = true
 mpris-server.workspace = true
 ksni.workspace = true
 getrandom.workspace = true
+soulseek-rs-lib.workspace = true
 async-io.workspace = true
 futures-lite.workspace = true

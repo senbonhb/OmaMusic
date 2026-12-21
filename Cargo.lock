@@ -2787,7 +2787,7 @@ dependencies = [
 
 [[package]]
 name = "omamusic-desktop"
-version = "0.1.2"
+version = "1.0.0"
 dependencies = [
  "omamusic-protocol",
  "omamusicd",
@@ -2800,7 +2800,7 @@ dependencies = [
 
 [[package]]
 name = "omamusic-protocol"
-version = "0.1.2"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2808,7 +2808,7 @@ dependencies = [
 
 [[package]]
 name = "omamusicd"
-version = "0.1.2"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-io",
@@ -2824,6 +2824,7 @@ dependencies = [
  "rtrb",
  "rusqlite",
  "serde_json",
+ "soulseek-rs-lib",
  "symphonia",
 ]
 
@@ -3624,6 +3625,15 @@ checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "soulseek-rs-lib"
+version = "22.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e627dfe233b346bc3c829ee896e9f768c11461ada6c79f0ccf01e26e6923168b"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
