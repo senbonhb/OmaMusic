@@ -308,11 +308,21 @@ fn library_indexes_watches_and_keeps_playlists() {
     // The watcher picks up new files, including nested and tagged ones.
     std::fs::create_dir(music.join("album")).unwrap();
     let tagged = music.join("album/song.flac");
+    // The picture is made first: limiting it to one frame in the same run cuts the audio short.
+    let picture = daemon.socket.with_extension("png");
+    let status = Process::new("ffmpeg")
+        .args(["-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=red:s=64x64"])
+        .args(["-frames:v", "1"])
+        .arg(&picture)
+        .status()
+        .unwrap();
+    assert!(status.success());
     let status = Process::new("ffmpeg")
         .args(["-nostdin", "-loglevel", "error", "-i"])
         .arg(file("cd.flac"))
-        .args(["-f", "lavfi", "-i", "color=red:s=64x64", "-map", "0:a", "-map", "1:v"])
-        .args(["-frames:v", "1", "-c:v", "png", "-disposition:v", "attached_pic"])
+        .arg("-i")
+        .arg(&picture)
+        .args(["-map", "0:a", "-map", "1:v", "-c:v", "copy", "-disposition:v", "attached_pic"])
         .args(["-metadata", "title=Song", "-metadata", "artist=Artist"])
         .args(["-metadata", "album=Album", "-metadata", "track=3", "-metadata", "date=1982"])
         .arg(&tagged)
@@ -335,6 +345,7 @@ fn library_indexes_watches_and_keeps_playlists() {
 
     let tracks = library().tracks;
     let song = tracks.iter().find(|t| t.title == "Song").unwrap();
+    assert!(song.duration_ms.unwrap().abs_diff(SECS * 1000) < 100, "all the audio is there");
     assert_eq!(
         (song.artist.as_deref(), song.album.as_deref(), song.track_no, song.year),
         (Some("Artist"), Some("Album"), Some(3), Some(1982))
