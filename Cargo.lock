@@ -2816,6 +2816,7 @@ name = "omamusic-desktop"
 version = "0.1.0"
 dependencies = [
  "omamusic-protocol",
+ "omamusicd",
  "serde_json",
  "tauri",
  "tauri-build",

@@ -206,8 +206,8 @@ impl Engine {
         if index >= self.queue.len() {
             return;
         }
-        let in_stream = self.segments.iter().any(|s| s.index == index)
-            || self.decoding.as_ref().is_some_and(|d| d.index == index);
+        let in_stream =
+            self.segments.iter().any(|s| s.index == index) || self.decoding.as_ref().is_some_and(|d| d.index == index);
         if !in_stream {
             // Nothing audible changes; only the numbering after it does.
             self.queue.remove(index);
@@ -289,9 +289,7 @@ impl Engine {
             };
             // The position belongs to the requested entry only.
             let position_ms = if index == first { position_ms } else { 0 };
-            match source.and_then(|s| {
-                self.begin(s, index, position_ms, paused).map_err(|e| format!("{e:#}"))
-            }) {
+            match source.and_then(|s| self.begin(s, index, position_ms, paused).map_err(|e| format!("{e:#}"))) {
                 Ok(()) => return,
                 Err(e) => {
                     self.report(index, &e);
@@ -404,8 +402,8 @@ impl Engine {
         self.feed();
         self.prepare_next();
 
-        let drained = self.decoding.is_none()
-            && self.output.as_ref().is_some_and(|o| o.frames_played() >= o.frames_written());
+        let drained =
+            self.decoding.is_none() && self.output.as_ref().is_some_and(|o| o.frames_played() >= o.frames_written());
         if drained && self.state == PlaybackState::Playing {
             let following = self.segments.back().map_or(self.queue.len(), |s| s.index + 1);
             if following < self.queue.len() {
@@ -490,8 +488,7 @@ impl Engine {
     fn snapshot(&self) -> PlayerState {
         let mut track = self.queue.get(self.index).cloned();
         if let (Some(media), Some(track)) = (&self.media, &mut track) {
-            track.video_url =
-                media.publish(track.has_video.then_some(Path::new(track.path.as_str())));
+            track.video_url = media.publish(track.has_video.then_some(Path::new(track.path.as_str())));
         }
         let end = track.as_ref().and_then(|t| t.duration_ms).unwrap_or(u64::MAX);
         PlayerState {

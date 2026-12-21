@@ -55,10 +55,7 @@ impl Source {
 
         let reader = probe_reader(path)?;
 
-        let has_video = reader
-            .tracks()
-            .iter()
-            .any(|t| matches!(t.codec_params, Some(CodecParameters::Video(_))));
+        let has_video = reader.tracks().iter().any(|t| matches!(t.codec_params, Some(CodecParameters::Video(_))));
 
         if reader.tracks().iter().all(|t| matches!(t.codec_params, Some(CodecParameters::Video(_)))) {
             return Source::silent(path, reader);
@@ -108,14 +105,11 @@ impl Source {
         source.chunk_ready = true;
 
         let rate = source.track.sample_rate;
-        let num_frames =
-            if source.length_is_guess { Some(count_frames(path)?) } else { num_frames };
-        source.track.duration_ms = num_frames
-            .map(|frames| frames * 1000 / u64::from(rate))
-            .or_else(|| {
-                let end = Timestamp::new(i64::try_from(duration?.get()).ok()?);
-                u64::try_from(time_base?.calc_time(end)?.as_millis()).ok()
-            });
+        let num_frames = if source.length_is_guess { Some(count_frames(path)?) } else { num_frames };
+        source.track.duration_ms = num_frames.map(|frames| frames * 1000 / u64::from(rate)).or_else(|| {
+            let end = Timestamp::new(i64::try_from(duration?.get()).ok()?);
+            u64::try_from(time_base?.calc_time(end)?.as_millis()).ok()
+        });
         if quality_tag == QualityTag::Lossless {
             // ALAC in MP4 only states its depth in the codec's own header (byte 5).
             source.track.bit_depth = params.bits_per_sample.or_else(|| {

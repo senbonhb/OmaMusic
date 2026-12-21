@@ -13,6 +13,8 @@ use std::time::Duration;
 use omamusic_protocol::{Command, PlayerState, QUIT_MESSAGE, Response};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
+const DAEMON_FLAG: &str = "--daemon";
+
 /// Last state from the subscription, with the queue kept filled in.
 #[derive(Default)]
 struct Latest(Mutex<Option<PlayerState>>);
@@ -46,12 +48,20 @@ fn state(latest: State<Latest>) -> Option<PlayerState> {
 
 /// Detached, so it outlives the window.
 fn spawn_daemon() {
-    let sibling = std::env::current_exe().ok().map(|exe| exe.with_file_name("omamusicd"));
-    let program = sibling.filter(|p| p.is_file()).unwrap_or_else(|| "omamusicd".into());
+    let exe = std::env::current_exe().ok();
+    // Debug builds re-run themselves, so the daemon is never missing or stale.
+    let (program, args, stderr) = match exe {
+        Some(exe) if cfg!(debug_assertions) => (exe, &[DAEMON_FLAG][..], Stdio::inherit()),
+        exe => {
+            let sibling = exe.map(|exe| exe.with_file_name("omamusicd"));
+            (sibling.filter(|p| p.is_file()).unwrap_or_else(|| "omamusicd".into()), &[][..], Stdio::null())
+        }
+    };
     let spawned = std::process::Command::new(&program)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(stderr)
         .process_group(0)
         .spawn();
     match spawned {
@@ -108,6 +118,13 @@ fn show(app: &AppHandle) {
 }
 
 fn main() {
+    if cfg!(debug_assertions) && std::env::args().nth(1).as_deref() == Some(DAEMON_FLAG) {
+        if let Err(e) = omamusicd::run() {
+            eprintln!("omamusicd: {e:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
     tauri::Builder::default()
         // Must come first: a second launch (tray "Open") just reveals the window.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))

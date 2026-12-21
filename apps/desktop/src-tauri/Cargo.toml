@@ -4,6 +4,7 @@ name = "omamusic-desktop"
 version.workspace = true
 edition.workspace = true
 rust-version = "1.92"
+default-run = "omamusic"
 
 [[bin]]
 name = "omamusic"
@@ -14,6 +15,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 omamusic-protocol = { path = "../../../crates/protocol" }
+# Debug builds run the daemon themselves, so `cargo run` is the whole app.
+omamusicd = { path = "../../../crates/omamusicd" }
 serde_json.workspace = true
 tauri = { version = "=2.13.1", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"

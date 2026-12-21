@@ -156,8 +156,7 @@ impl Library {
     pub fn settings(&self) -> (f32, bool) {
         let db = self.0.db.lock().unwrap();
         let get = |key: &str| {
-            db.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get::<_, String>(0))
-                .ok()
+            db.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get::<_, String>(0)).ok()
         };
         let volume = get("volume").and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite());
         (volume.map_or(1.0, |v| v.clamp(0.0, 1.0)), get("bit_perfect").is_some_and(|v| v == "true"))
@@ -258,9 +257,9 @@ impl Library {
                 .entry(path.parent().unwrap_or(&path).to_path_buf())
                 .or_insert_with(|| folder_cover_path(&path).and_then(|c| stamp(&c)).unwrap_or_default());
             let stamp = format!("{audio}|{cover}");
-            let unchanged = known.get(text).is_some_and(|(old, art)| {
-                *old == stamp && art.as_ref().is_none_or(|a| Path::new(a).is_file())
-            });
+            let unchanged = known
+                .get(text)
+                .is_some_and(|(old, art)| *old == stamp && art.as_ref().is_none_or(|a| Path::new(a).is_file()));
             if unchanged {
                 present.insert(text.to_string());
                 continue;
@@ -297,9 +296,22 @@ impl Library {
                 sample_rate=?11, bit_depth=?12, codec=?13, quality_tag=?14, has_video=?15,
                 art_path=?16",
             params![
-                t.path, stamp, t.title, t.artist, t.album, t.album_artist, t.track_no, t.disc_no,
-                t.year, t.duration_ms.map(|v| v as i64), t.sample_rate, t.bit_depth, t.codec, tag,
-                t.has_video, t.art_path
+                t.path,
+                stamp,
+                t.title,
+                t.artist,
+                t.album,
+                t.album_artist,
+                t.track_no,
+                t.disc_no,
+                t.year,
+                t.duration_ms.map(|v| v as i64),
+                t.sample_rate,
+                t.bit_depth,
+                t.codec,
+                tag,
+                t.has_video,
+                t.art_path
             ],
         )?;
         Ok(())
@@ -375,11 +387,7 @@ impl Library {
             .db
             .lock()
             .unwrap()
-            .query_row(
-                &format!("SELECT {COLUMNS} FROM tracks WHERE path = ?1"),
-                [path.to_string_lossy()],
-                row_to_track,
-            )
+            .query_row(&format!("SELECT {COLUMNS} FROM tracks WHERE path = ?1"), [path.to_string_lossy()], row_to_track)
             .optional()?;
         match found {
             Some(track) if path.is_file() => Ok(track),
@@ -410,13 +418,10 @@ impl Library {
             .collect::<rusqlite::Result<_>>()?;
         let mut playlists: Vec<Playlist> = db
             .prepare("SELECT id, name FROM playlists ORDER BY name COLLATE NOCASE")?
-            .query_map([], |r| {
-                Ok(Playlist { id: r.get::<_, i64>(0)? as u64, name: r.get(1)?, track_ids: vec![] })
-            })?
+            .query_map([], |r| Ok(Playlist { id: r.get::<_, i64>(0)? as u64, name: r.get(1)?, track_ids: vec![] }))?
             .collect::<rusqlite::Result<_>>()?;
-        let mut entries = db.prepare(
-            "SELECT track_id FROM playlist_tracks WHERE playlist_id = ?1 ORDER BY position",
-        )?;
+        let mut entries =
+            db.prepare("SELECT track_id FROM playlist_tracks WHERE playlist_id = ?1 ORDER BY position")?;
         for playlist in &mut playlists {
             playlist.track_ids = entries
                 .query_map([playlist.id as i64], |r| Ok(r.get::<_, i64>(0)? as u64))?
@@ -521,9 +526,9 @@ fn folder_cover_path(track: &Path) -> Option<PathBuf> {
     let entries = std::fs::read_dir(track.parent()?).ok()?;
     entries.flatten().map(|e| e.path()).find(|p| {
         let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
-        ["cover", "folder", "front"].iter().any(|stem| {
-            ["jpg", "jpeg", "png"].iter().any(|ext| name == format!("{stem}.{ext}"))
-        })
+        ["cover", "folder", "front"]
+            .iter()
+            .any(|stem| ["jpg", "jpeg", "png"].iter().any(|ext| name == format!("{stem}.{ext}")))
     })
 }
 

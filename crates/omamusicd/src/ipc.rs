@@ -36,8 +36,7 @@ pub struct Server {
 impl Server {
     pub fn bind(path: &Path) -> Result<Self> {
         let lock_path = PathBuf::from(format!("{}.lock", path.display()));
-        let lock = File::create(&lock_path)
-            .with_context(|| format!("cannot create {}", lock_path.display()))?;
+        let lock = File::create(&lock_path).with_context(|| format!("cannot create {}", lock_path.display()))?;
         if lock.try_lock().is_err() {
             bail!("omamusicd is already running");
         }
@@ -46,8 +45,7 @@ impl Server {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
             _ => {}
         }
-        let listener = UnixListener::bind(path)
-            .with_context(|| format!("cannot bind {}", path.display()))?;
+        let listener = UnixListener::bind(path).with_context(|| format!("cannot bind {}", path.display()))?;
         std::fs::set_permissions(path, Permissions::from_mode(0o600))?;
         Ok(Server { listener, _lock: lock })
     }
@@ -85,8 +83,7 @@ fn serve(stream: UnixStream, engine: &Handle, library: &Library) -> Result<()> {
         match serde_json::from_str::<Command>(&line) {
             Ok(Command::Subscribe) => return subscribe(&mut writer, engine),
             Ok(command) => {
-                let response = execute(command, engine, library)
-                    .unwrap_or_else(|e| failure(format!("{e:#}")));
+                let response = execute(command, engine, library).unwrap_or_else(|e| failure(format!("{e:#}")));
                 send(&mut writer, &response)?;
             }
             Err(e) => send(&mut writer, &failure(format!("bad request: {e}")))?,

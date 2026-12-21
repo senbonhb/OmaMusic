@@ -1,7 +1,6 @@
 [workspace]
 resolver = "3"
 members = ["crates/protocol", "crates/omamusicd", "apps/desktop/src-tauri"]
-default-members = ["crates/protocol", "crates/omamusicd"]
 exclude = ["vendor/cpal"]
 
 [workspace.package]

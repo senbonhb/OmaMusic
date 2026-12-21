@@ -35,8 +35,7 @@ impl Renderer {
             if let Ok(chunk) = self.consumer.read_chunk(ready) {
                 // Cubic taper, so the slider feels even to the ear.
                 let volume = f32::from_bits(self.shared.volume.load(Relaxed));
-                let gain = (!self.shared.bit_perfect.load(Relaxed) && volume < 1.0)
-                    .then(|| f64::from(volume.powi(3)));
+                let gain = (!self.shared.bit_perfect.load(Relaxed) && volume < 1.0).then(|| f64::from(volume.powi(3)));
                 let (a, b) = chunk.as_slices();
                 for (slot, &sample) in out.iter_mut().zip(a.iter().chain(b)) {
                     let sample = match gain {
@@ -152,18 +151,13 @@ fn build_stream(renderer: Renderer, rate: u32, channels: u16) -> Result<cpal::St
         cpal::default_host()
     });
     let device = host.default_output_device().context("no audio output device")?;
-    let config =
-        cpal::StreamConfig { channels, sample_rate: rate, buffer_size: cpal::BufferSize::Default };
+    let config = cpal::StreamConfig { channels, sample_rate: rate, buffer_size: cpal::BufferSize::Default };
 
     // 32-bit integer carries 16/24/32-bit sources exactly; float is the fallback.
-    let supports_i32 = device.supported_output_configs().is_ok_and(|mut configs| {
-        configs.any(|c| c.sample_format() == cpal::SampleFormat::I32)
-    });
-    if supports_i32 {
-        build::<i32>(&device, config, renderer)
-    } else {
-        build::<f32>(&device, config, renderer)
-    }
+    let supports_i32 = device
+        .supported_output_configs()
+        .is_ok_and(|mut configs| configs.any(|c| c.sample_format() == cpal::SampleFormat::I32));
+    if supports_i32 { build::<i32>(&device, config, renderer) } else { build::<f32>(&device, config, renderer) }
 }
 
 fn build<T: SizedSample + FromSample<i32>>(
@@ -180,9 +174,7 @@ fn build<T: SizedSample + FromSample<i32>>(
                 eprintln!("audio stream: {error}");
                 if matches!(
                     error.kind(),
-                    ErrorKind::DeviceNotAvailable
-                        | ErrorKind::StreamInvalidated
-                        | ErrorKind::UnsupportedConfig
+                    ErrorKind::DeviceNotAvailable | ErrorKind::StreamInvalidated | ErrorKind::UnsupportedConfig
                 ) {
                     shared.failed.store(true, Relaxed);
                 }

@@ -230,9 +230,7 @@ fn transport_controls() {
     use PlaybackState::{Paused, Playing, Stopped};
     let daemon = Daemon::start("transport");
 
-    let reply = daemon.send(Command::Play {
-        paths: paths(&["video-aac.mp4", "missing.flac", "cd.flac"]),
-    });
+    let reply = daemon.send(Command::Play { paths: paths(&["video-aac.mp4", "missing.flac", "cd.flac"]) });
     assert!(reply.ok);
     assert!(reply.message.unwrap().contains("missing.flac"));
     let state = reply.state.unwrap();
@@ -270,9 +268,7 @@ fn transport_controls() {
 fn queue_plays_through() {
     let daemon = Daemon::start("queue");
     daemon.send(Command::Play { paths: paths(&["cd.flac"]) });
-    let state = daemon.state(Command::Enqueue {
-        paths: paths(&["audio-alac.mp4", "hires.flac"]),
-    });
+    let state = daemon.state(Command::Enqueue { paths: paths(&["audio-alac.mp4", "hires.flac"]) });
     assert_eq!(state.queue.len(), 3);
 
     let second = daemon.until("second track", |s| s.queue_index == Some(1));

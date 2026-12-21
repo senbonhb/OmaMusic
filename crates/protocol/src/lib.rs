@@ -178,10 +178,7 @@ mod tests {
     fn wire_format() {
         assert_eq!(serde_json::to_string(&QualityTag::Lossless).unwrap(), r#""LOSSLESS""#);
         assert_eq!(serde_json::to_string(&QualityTag::Compressed).unwrap(), r#""COMPRESSED""#);
-        assert_eq!(
-            serde_json::from_str::<Command>(r#"{"cmd":"play"}"#).unwrap(),
-            Command::Play { paths: vec![] }
-        );
+        assert_eq!(serde_json::from_str::<Command>(r#"{"cmd":"play"}"#).unwrap(), Command::Play { paths: vec![] });
         assert_eq!(
             serde_json::to_string(&Command::SetVolume { volume: 0.5 }).unwrap(),
             r#"{"cmd":"set_volume","volume":0.5}"#

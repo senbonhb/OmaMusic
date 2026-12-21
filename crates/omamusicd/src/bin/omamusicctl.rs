@@ -116,11 +116,7 @@ fn describe(s: &PlayerState) -> String {
             clean(&t.title),
         );
     }
-    out += &format!(
-        "  vol={:.0}%{}",
-        s.volume * 100.0,
-        if s.bit_perfect { " bit-perfect" } else { "" }
-    );
+    out += &format!("  vol={:.0}%{}", s.volume * 100.0, if s.bit_perfect { " bit-perfect" } else { "" });
     if let Some(e) = &s.error {
         out += &format!("\n  last error: {}", clean(e));
     }

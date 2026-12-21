@@ -45,10 +45,16 @@ Space  play/pause      ← →  seek 5s      Ctrl+← →  prev/next
 
 ## Develop
 
+Needs Rust, Node.js and the libraries listed in [`PKGBUILD`](packaging/arch/PKGBUILD).
+
 ```bash
+cargo run             # the app (quit an installed OmaMusic from its tray first)
 cargo test            # needs ffmpeg; silent
 ./scripts/install.sh  # install to ~/.local (needs mise)
 ```
+
+`cargo run` builds the UI only if it has not been built. When editing the UI, use
+`npm run tauri dev` in `apps/desktop/` for live reload.
 
 `crates/` audio daemon and protocol · `apps/desktop/` window (Tauri + React) ·
 `omarchy-plugin/` bar dropdown · [`vendor/`](vendor/README.md) patched `cpal`

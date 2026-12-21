@@ -18,8 +18,8 @@ pub fn is_allowed(path: &Path) -> bool {
 /// Classifies by the probed codec, never by file extension.
 pub fn quality_for(codec: &str) -> QualityTag {
     // A-law and mu-law are filed under PCM but discard information.
-    let lossless = matches!(codec, "flac" | "alac")
-        || (codec.starts_with("pcm_") && !matches!(codec, "pcm_alaw" | "pcm_mulaw"));
+    let lossless =
+        matches!(codec, "flac" | "alac") || (codec.starts_with("pcm_") && !matches!(codec, "pcm_alaw" | "pcm_mulaw"));
     if lossless { QualityTag::Lossless } else { QualityTag::Compressed }
 }
 

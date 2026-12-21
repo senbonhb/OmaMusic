@@ -11,7 +11,6 @@ mise install node
 (cd apps/desktop && export MISE_EXEC_AUTO_INSTALL=false &&
   mise exec -- npm ci --no-fund --no-audit && mise exec -- npm run build)
 cargo build --release
-cargo build --release -p omamusic-desktop
 
 for bin in omamusic omamusicd omamusicctl; do
   install -Dm755 "target/release/$bin" "$HOME/.local/bin/$bin"

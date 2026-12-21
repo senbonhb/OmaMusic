@@ -98,8 +98,7 @@ impl ksni::Tray for Tray {
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
         fn item(label: &str, action: fn(&mut Tray)) -> MenuItem<Tray> {
-            StandardItem { label: label.into(), activate: Box::new(action), ..Default::default() }
-                .into()
+            StandardItem { label: label.into(), activate: Box::new(action), ..Default::default() }.into()
         }
         vec![
             item("Open", |_| open_window()),
@@ -125,8 +124,7 @@ impl ksni::Tray for Tray {
 }
 
 fn start_tray(engine: Handle, library: Library, show_on_discord: Arc<AtomicBool>) {
-    let tray =
-        Tray { engine: engine.clone(), playing: false, title: String::new(), library, show_on_discord };
+    let tray = Tray { engine: engine.clone(), playing: false, title: String::new(), library, show_on_discord };
     let handle = match tray.assume_sni_available(true).spawn() {
         Ok(handle) => handle,
         Err(e) => return eprintln!("tray unavailable: {e}"),
@@ -134,10 +132,7 @@ fn start_tray(engine: Handle, library: Library, show_on_discord: Arc<AtomicBool>
     std::thread::spawn(move || {
         let mut shown = (false, String::new());
         while let Ok(state) = engine.call(Request::Status) {
-            let now = (
-                state.state == PlaybackState::Playing,
-                state.track.map(|t| t.title).unwrap_or_default(),
-            );
+            let now = (state.state == PlaybackState::Playing, state.track.map(|t| t.title).unwrap_or_default());
             if now != shown {
                 shown = now.clone();
                 handle.update(|tray| (tray.playing, tray.title) = now);
@@ -204,11 +199,7 @@ async fn mpris(engine: Handle) -> mpris_server::zbus::Result<()> {
             if let Some((position, at)) = previous
                 && before == shown
             {
-                let elapsed = if state.state == PlaybackState::Playing {
-                    at.elapsed().as_millis() as u64
-                } else {
-                    0
-                };
+                let elapsed = if state.state == PlaybackState::Playing { at.elapsed().as_millis() as u64 } else { 0 };
                 if state.position_ms.abs_diff(position + elapsed) > 1500 {
                     player.seeked(Time::from_millis(state.position_ms as i64)).await?;
                 }
