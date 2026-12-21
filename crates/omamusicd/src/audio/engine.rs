@@ -508,6 +508,8 @@ impl Engine {
             library_rev: self.library.as_ref().map_or(0, Library::revision),
             scanning: self.library.as_ref().is_some_and(Library::scanning),
             error: self.error.clone(),
+            // Added by the server, which owns the importer.
+            import: None,
         }
     }
 }

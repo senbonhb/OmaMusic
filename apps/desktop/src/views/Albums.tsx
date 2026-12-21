@@ -1,43 +1,35 @@
-import { albumArtistOf, albumOf, type Track } from "../api";
+import type { Track } from "../api";
 import { Cover } from "../components/Cover";
 import { Hero, summary } from "../components/Hero";
 import { TrackTable } from "../components/TrackTable";
-
-export function groupAlbums(tracks: Track[]) {
-  const albums = new Map<string, Track[]>();
-  for (const t of tracks) {
-    const key = `${albumArtistOf(t)}\u0000${albumOf(t)}`;
-    albums.set(key, [...(albums.get(key) ?? []), t]);
-  }
-  return [...albums];
-}
+import { albums as groupAlbums } from "../grouping";
 
 export function Albums({ tracks, open, onOpen }: { tracks: Track[]; open: string | null; onOpen: (key: string) => void }) {
   const albums = groupAlbums(tracks);
-  const chosen = albums.find(([key]) => key === open)?.[1];
+  const chosen = albums.find((a) => a.key === open);
 
   if (chosen) {
-    const year = chosen[0].year ? `${chosen[0].year} · ` : "";
+    const year = chosen.tracks[0].year ? `${chosen.tracks[0].year} · ` : "";
     return (
       <>
         <Hero
-          title={albumOf(chosen[0])}
-          detail={`${albumArtistOf(chosen[0])} · ${year}${summary(chosen)}`}
-          tracks={chosen}
-          art={chosen.find((t) => t.art_path) ?? chosen[0]}
+          title={chosen.name}
+          detail={`${chosen.artist} · ${year}${summary(chosen.tracks)}`}
+          tracks={chosen.tracks}
+          art={chosen.tracks.find((t) => t.art_path) ?? chosen.tracks[0]}
         />
-        <TrackTable tracks={chosen} albumOrder />
+        <TrackTable tracks={chosen.tracks} albumOrder />
       </>
     );
   }
   if (!albums.length) return <p className="empty">No albums. Add a folder under Folders.</p>;
   return (
     <div className="grid">
-      {albums.map(([key, list]) => (
-        <button key={key} className="card" onClick={() => onOpen(key)}>
-          <Cover track={list.find((t) => t.art_path)} />
-          <strong>{albumOf(list[0])}</strong>
-          <span className="dim">{albumArtistOf(list[0])}</span>
+      {albums.map((album) => (
+        <button key={album.key} className="card" onClick={() => onOpen(album.key)}>
+          <Cover track={album.tracks.find((t) => t.art_path)} />
+          <strong>{album.name}</strong>
+          <span className="dim">{album.artist}</span>
         </button>
       ))}
     </div>

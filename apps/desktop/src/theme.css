@@ -41,7 +41,9 @@ h6 { color: var(--dim); font-size: 11px; font-weight: 600; text-transform: upper
 .pill .glyph { width: 16px; height: 16px; }
 .hero .buttons > .danger, .danger { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 
-.shell { position: relative; display: grid; height: 100vh; grid-template: minmax(0, 1fr) auto var(--bar) / minmax(0, 1fr); }
+/* Panels slide in from outside; `clip` stops them making the page scrollable. */
+html, body { overflow: clip; }
+.shell { position: relative; overflow: clip; display: grid; height: 100vh; grid-template: minmax(0, 1fr) auto var(--bar) / minmax(0, 1fr); }
 .browse { grid-area: 1 / 1; display: grid; grid-template: minmax(0, 1fr) / var(--side) minmax(0, 1fr); min-height: 0; }
 
 nav { background: var(--panel); border-right: 1px solid var(--line); padding: 0 8px 8px; overflow-y: auto; }
@@ -59,6 +61,10 @@ header { height: var(--head); flex: none; display: flex; justify-content: space-
 .title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .title .icon { margin-left: -8px; }
 header h1 { font-size: 24px; white-space: nowrap; }
+.filters { display: flex; align-items: center; gap: 8px; }
+.kinds { height: 32px; display: flex; padding: 2px; background: var(--raised); border-radius: var(--radius); }
+.kinds button { padding: 0 12px; font-weight: 600; color: var(--dim); }
+.kinds button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .search { width: 240px; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 8px; background: var(--raised); border-radius: var(--radius); color: var(--dim); }
 .search:focus-within { box-shadow: 0 0 0 2px var(--accent); }
 .search input { flex: 1; min-width: 0; color: var(--text); outline: 0; }
@@ -117,6 +123,14 @@ option { background: var(--panel); }
 .folders ul { padding: 0 16px; }
 .folders li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 8px; border-bottom: 1px solid var(--line); }
 .folders code { font-family: var(--mono); overflow-wrap: anywhere; }
+.import { padding-bottom: 16px; }
+.import form input { flex: 1; min-width: 0; max-width: 480px; height: 36px; padding: 0 12px; background: var(--raised); border-radius: var(--radius); }
+/* Status text reads from the left, unlike a toolbar's trailing count. */
+.import .toolbar > span { margin-left: 0; min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.import p { padding: 0 24px; }
+/* A plain list, without the folder list's rows and dividers. */
+.folders ul.skipped { padding: 0 24px 8px; max-height: 120px; overflow-y: auto; user-select: text; }
+.folders .skipped li { display: list-item; padding: 0; border: 0; overflow-wrap: anywhere; }
 
 footer { grid-area: 3 / 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 440px) minmax(0, 1fr); gap: 16px; align-items: center; padding: 0 16px; background: var(--panel); border-top: 1px solid var(--line); }
 .now { display: flex; gap: 12px; align-items: center; text-align: left; min-width: 0; }
@@ -188,4 +202,32 @@ video.cover { object-fit: contain; background: #000; }
   .nowplaying { gap: 24px; padding: 24px 48px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .nowplaying.theater { grid-template-columns: minmax(0, 1fr); padding: 56px 16px 16px; }
 }
+/* Motion: movement and fading, 120-220ms. Exit times match `EXIT_MS` in motion.ts. */
+button, select { transition: background-color 120ms, color 120ms, filter 120ms, opacity 120ms, transform 120ms; }
+button:active:not(:disabled) { transform: scale(0.97); }
+.tracks tbody tr { transition: background-color 120ms; }
+.card:hover { transform: translateY(-2px); }
+
+.page { animation: rise 180ms ease-out; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+
+/* Now Playing rises a little and fades, as one layer, so nothing in it moves on its own. */
+footer, .notice { position: relative; z-index: 5; background: var(--panel); }
+.nowplaying { animation: lift 200ms ease-out; will-change: transform, opacity; }
+.nowplaying.closing { animation: lift 180ms ease-in reverse forwards; }
+@keyframes lift { from { opacity: 0; transform: translateY(24px); } }
+
+/* A new name, because reusing `slide` would not restart it. */
+.queue.closing { animation: slide-out 180ms ease-in forwards; }
+@keyframes slide-out { to { transform: translateX(100%); } }
+
+.notice { animation: rise 160ms ease-out; }
+.notice.closing { animation: fall 180ms ease-in forwards; }
+@keyframes fall { to { opacity: 0; transform: translateY(8px); } }
+.import [role="status"], .skipped { animation: rise 180ms ease-out; }
+
+.intro { position: fixed; inset: 0; z-index: 10; width: 100vw; height: 100vh; background: var(--bg); image-rendering: pixelated; }
+.intro.leaving { animation: fade 250ms ease-out forwards; pointer-events: none; }
+@keyframes fade { to { opacity: 0; } }
+
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

@@ -1,5 +1,6 @@
 //! SQLite library of the music found in the chosen folders.
 
+mod import;
 mod metadata;
 mod playlists;
 mod scan;

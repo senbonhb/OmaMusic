@@ -12,6 +12,7 @@ use anyhow::{Context, Result, bail};
 use omamusic_protocol::{Command, PlayerState, QUIT_MESSAGE, Response, Track};
 
 use crate::audio::engine::{Handle, Request};
+use crate::import::{self, Importer};
 use crate::library::Library;
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
@@ -19,6 +20,7 @@ static QUITTING: AtomicBool = AtomicBool::new(false);
 /// Tells subscribers to leave, then ends the process.
 pub fn quit() {
     QUITTING.store(true, Relaxed);
+    import::cancel();
     std::thread::spawn(|| {
         std::thread::sleep(Duration::from_millis(600));
         std::process::exit(0);
@@ -51,12 +53,14 @@ impl Server {
     }
 
     pub fn run(self, engine: Handle, library: Library) -> Result<()> {
+        let importer = Importer::new(library.clone());
         for stream in self.listener.incoming() {
             let stream = stream?;
             let engine = engine.clone();
             let library = library.clone();
+            let importer = importer.clone();
             std::thread::spawn(move || {
-                if let Err(e) = serve(stream, &engine, &library) {
+                if let Err(e) = serve(stream, &engine, &library, &importer) {
                     // Clients hanging up is routine.
                     if e.downcast_ref::<std::io::Error>().is_none() {
                         eprintln!("ipc: {e:#}");
@@ -68,7 +72,7 @@ impl Server {
     }
 }
 
-fn serve(stream: UnixStream, engine: &Handle, library: &Library) -> Result<()> {
+fn serve(stream: UnixStream, engine: &Handle, library: &Library, importer: &Importer) -> Result<()> {
     let mut writer = stream.try_clone()?;
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
@@ -81,9 +85,13 @@ fn serve(stream: UnixStream, engine: &Handle, library: &Library) -> Result<()> {
             bail!("request line too long");
         }
         match serde_json::from_str::<Command>(&line) {
-            Ok(Command::Subscribe) => return subscribe(&mut writer, engine),
+            Ok(Command::Subscribe) => return subscribe(&mut writer, engine, importer),
             Ok(command) => {
-                let response = execute(command, engine, library).unwrap_or_else(|e| failure(format!("{e:#}")));
+                let mut response =
+                    execute(command, engine, library, importer).unwrap_or_else(|e| failure(format!("{e:#}")));
+                if let Some(state) = &mut response.state {
+                    state.import = importer.status();
+                }
                 send(&mut writer, &response)?;
             }
             Err(e) => send(&mut writer, &failure(format!("bad request: {e}")))?,
@@ -91,7 +99,7 @@ fn serve(stream: UnixStream, engine: &Handle, library: &Library) -> Result<()> {
     }
 }
 
-fn subscribe(writer: &mut UnixStream, engine: &Handle) -> Result<()> {
+fn subscribe(writer: &mut UnixStream, engine: &Handle, importer: &Importer) -> Result<()> {
     let mut last: Option<PlayerState> = None;
     let mut sent_rev = None;
     let mut quiet = 0;
@@ -101,6 +109,7 @@ fn subscribe(writer: &mut UnixStream, engine: &Handle) -> Result<()> {
             return send(writer, &goodbye);
         }
         let mut state = engine.call(Request::Status)?;
+        state.import = importer.status();
         quiet += 1;
         // The periodic resend notices clients that left while nothing changed.
         if last.as_ref() != Some(&state) || quiet >= 20 {
@@ -116,7 +125,7 @@ fn subscribe(writer: &mut UnixStream, engine: &Handle) -> Result<()> {
     }
 }
 
-fn execute(command: Command, engine: &Handle, library: &Library) -> Result<Response> {
+fn execute(command: Command, engine: &Handle, library: &Library, importer: &Importer) -> Result<Response> {
     let mut warning = None;
     let request = match command {
         Command::Play { paths } if paths.is_empty() => Request::Resume,
@@ -161,6 +170,14 @@ fn execute(command: Command, engine: &Handle, library: &Library) -> Result<Respo
         Command::Library => {
             let data = library.snapshot()?;
             return Ok(Response { library: Some(data), ..success(engine.call(Request::Status)?, None) });
+        }
+        Command::Import { url } => {
+            importer.start(&url)?;
+            Request::Status
+        }
+        Command::CancelImport => {
+            import::cancel();
+            Request::Status
         }
         Command::Rescan => {
             library.rescan();

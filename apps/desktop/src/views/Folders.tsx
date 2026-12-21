@@ -2,6 +2,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useApp } from "../context";
 import { ConfirmButton } from "../components/ConfirmButton";
 import { Icon } from "../components/Icon";
+import { ImportForm } from "../components/ImportForm";
 
 export function Folders() {
   const { library, player, run } = useApp();
@@ -20,6 +21,7 @@ export function Folders() {
         </button>
         <span className="dim">{library.tracks.length} tracks</span>
       </div>
+      <ImportForm />
       {library.folders.length ? (
         <ul>
           {library.folders.map((path) => (
@@ -30,7 +32,7 @@ export function Folders() {
           ))}
         </ul>
       ) : (
-        <p className="empty">No folders. Only .flac, .mp3 and .mp4 files are read.</p>
+        <p className="empty">No folders. Only .flac, .mp3, .mp4 and .m4a files are read.</p>
       )}
     </div>
   );

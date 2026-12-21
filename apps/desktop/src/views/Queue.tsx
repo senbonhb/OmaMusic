@@ -5,15 +5,23 @@ import { Cover } from "../components/Cover";
 import { Icon } from "../components/Icon";
 
 /** Slides over the page, so the view underneath keeps its place. */
-export function Queue({ onClose }: { onClose: () => void }) {
+export function Queue({ closing, onClose }: { closing: boolean; onClose: () => void }) {
   const { player, run } = useApp();
   const current = useRef<HTMLLIElement>(null);
+  // Only the list scrolls. `scrollIntoView` would also drag the whole window
+  // sideways while the panel is still sliding in.
   useEffect(() => {
-    current.current?.scrollIntoView({ block: "nearest" });
+    const row = current.current;
+    const list = row?.parentElement;
+    if (!row || !list) return;
+    const above = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    const below = above + row.offsetHeight - list.clientHeight;
+    if (above < 0) list.scrollTop += above;
+    else if (below > 0) list.scrollTop += below;
   }, [player.queue_index]);
 
   return (
-    <aside className="queue" aria-label="Queue">
+    <aside className={`queue ${closing ? "closing" : ""}`} inert={closing} aria-label="Queue">
       <div className="queue-head">
         <h3>
           Queue <span className="dim">{player.queue.length || ""}</span>

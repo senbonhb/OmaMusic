@@ -1,37 +1,37 @@
-import { albumArtistOf, type Track } from "../api";
+import type { Track } from "../api";
 import { Cover } from "../components/Cover";
 import { Hero, summary } from "../components/Hero";
 import { TrackTable } from "../components/TrackTable";
+import { artists as groupArtists } from "../grouping";
 
-export function Artists({ tracks, open, onOpen }: { tracks: Track[]; open: string | null; onOpen: (name: string) => void }) {
-  const byName = new Map<string, Track[]>();
-  for (const t of tracks) {
-    const name = albumArtistOf(t);
-    if (!byName.has(name)) byName.set(name, []);
-    byName.get(name)!.push(t);
-  }
-  const chosen = open === null ? undefined : byName.get(open);
+export function Artists({ tracks, open, onOpen }: { tracks: Track[]; open: string | null; onOpen: (key: string) => void }) {
+  const artists = groupArtists(tracks);
+  const chosen = artists.find((a) => a.key === open);
 
   if (chosen) {
     return (
       <>
-        <Hero title={open!} detail={summary(chosen)} tracks={chosen} art={chosen.find((t) => t.art_path) ?? chosen[0]} round />
-        <TrackTable tracks={chosen} />
+        <Hero
+          title={chosen.name}
+          detail={summary(chosen.tracks)}
+          tracks={chosen.tracks}
+          art={chosen.tracks.find((t) => t.art_path) ?? chosen.tracks[0]}
+          round
+        />
+        <TrackTable tracks={chosen.tracks} />
       </>
     );
   }
-  if (!byName.size) return <p className="empty">No artists.</p>;
+  if (!artists.length) return <p className="empty">No artists.</p>;
   return (
     <div className="grid">
-      {[...byName]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([name, list]) => (
-          <button key={name} className="card round" onClick={() => onOpen(name)}>
-            <Cover track={list.find((t) => t.art_path)} />
-            <strong>{name}</strong>
-            <span className="dim">{list.length === 1 ? "1 song" : `${list.length} songs`}</span>
-          </button>
-        ))}
+      {artists.map((artist) => (
+        <button key={artist.key} className="card round" onClick={() => onOpen(artist.key)}>
+          <Cover track={artist.tracks.find((t) => t.art_path)} />
+          <strong>{artist.name}</strong>
+          <span className="dim">{artist.tracks.length === 1 ? "1 song" : `${artist.tracks.length} songs`}</span>
+        </button>
+      ))}
     </div>
   );
 }

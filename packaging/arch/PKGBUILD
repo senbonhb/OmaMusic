@@ -1,15 +1,18 @@
 # Builds the package from this source tree: run `makepkg -si` in this directory.
 pkgname=omamusic
-pkgver=0.1.1
+pkgver=0.1.2
 pkgrel=1
-pkgdesc="Local-only lossless music player for Omarchy (FLAC, MP3, MP4)"
+pkgdesc="Local music player for Omarchy (FLAC, MP3, MP4, M4A)"
 arch=('x86_64')
 url="https://github.com/senbonhb/OmaMusic"
 license=('MIT')
 depends=('alsa-lib' 'dbus' 'gcc-libs' 'glibc' 'gtk3' 'hicolor-icon-theme' 'libpipewire' 'webkit2gtk-4.1')
 makedepends=('cargo' 'clang' 'librsvg' 'npm' 'pkgconf')
 checkdepends=('ffmpeg')
-optdepends=('ffmpeg: poster frames for video files'
+optdepends=('ffmpeg: poster frames for video files, and YouTube import'
+            'yt-dlp: import YouTube and Spotify playlists'
+            'nodejs: import YouTube and Spotify playlists'
+            'curl: import Spotify playlists'
             'gst-plugins-good: video in the main window'
             'gst-plugins-bad: video in the main window'
             'gst-libav: H.264/AAC video in the main window'

@@ -21,4 +21,16 @@ impl Library {
             }
         }
     }
+
+    pub fn setting(&self, key: &str) -> Option<String> {
+        let db = self.0.db.lock().unwrap();
+        db.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).ok()
+    }
+
+    pub fn save_setting(&self, key: &str, value: &str) {
+        let db = self.0.db.lock().unwrap();
+        if let Err(e) = db.execute("INSERT OR REPLACE INTO settings VALUES (?1, ?2)", [key, value]) {
+            eprintln!("cannot save {key}: {e}");
+        }
+    }
 }

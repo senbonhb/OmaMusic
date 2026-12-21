@@ -6,11 +6,12 @@
 ```
 
 A music player for **Omarchy** (Arch Linux), for people who keep their own music
-files and want them played untouched. Plays `.flac`, `.mp3` and `.mp4`. No accounts,
-no streaming, no network services.
+files and want them played untouched. Plays `.flac`, `.mp3`, `.mp4` and `.m4a`. No
+accounts and no streaming; the network is used only when you import.
 
 - Native sample rate output, with a bit-perfect option
 - Albums, artists, playlists, queue and video
+- Import YouTube or Spotify playlists as local files
 - Tray player menu on any desktop, Omarchy bar dropdown, media keys
 - `omamusicctl` for scripting
 
@@ -76,6 +77,31 @@ For video, install the GStreamer plugins:
 sudo pacman -S gst-plugins-good gst-plugins-bad gst-libav gst-plugin-dav1d
 ```
 
+## Import from YouTube or Spotify
+
+Under **Folders**, paste a link and press **Import**. Songs are saved to
+`~/Music/YouTube/<name>/` or `~/Music/Spotify/<name>/`, and a playlist with the same name
+and order appears in the sidebar. Importing the same link again fetches only new songs;
+songs removed from the original leave the playlist but stay on disk.
+
+```bash
+sudo pacman -S yt-dlp ffmpeg nodejs
+omamusicctl import 'https://www.youtube.com/playlist?list=...'
+omamusicctl import 'https://open.spotify.com/playlist/...'
+omamusicctl cancel-import
+```
+
+**Spotify** links (public playlist, album or song; no login) only supply the song list.
+The audio comes from YouTube Music's official song results, and a result is taken only if
+title, artist and version agree and the length is within 3 seconds. Everything else is
+skipped and listed with the reason. Spotify shows only the first 100 songs of a long
+list, and its page is not an official interface, so it may change.
+
+**Audio** is AAC at about 128 kbps, as YouTube serves it. It is **not lossless**, and no
+conversion can make it so. Downloading is against YouTube's terms of service; import only
+music you have the right to copy. If imports start failing, update `yt-dlp`. At most 500
+songs are taken from a YouTube playlist.
+
 ## Develop
 
 Needs Rust 1.92+, Node.js, `clang`, `pkgconf`, `ffmpeg` (tests) and the libraries above.
@@ -86,6 +112,7 @@ cargo test                           # unit and integration tests, silent
 cargo clippy --all-targets           # lints
 cargo fmt --all                      # formatting
 node scripts/test-plugin-model.mjs   # bar plugin parser test
+node scripts/test-grouping.mjs       # how songs, albums and artists are grouped
 ./scripts/build-binaries.sh          # refresh bin/
 python3 scripts/make-logo.py         # regenerate icons (needs librsvg)
 ```
@@ -102,6 +129,7 @@ crates/
     audio/           decoding, output, playback engine
     library/         database, folder scanning, tags, playlists
     server/          command socket, video stream
+    import/          YouTube and Spotify links, downloads through yt-dlp
     desktop/         tray icon, media keys
     bin/             omamusicctl
 apps/desktop/        window: src-tauri/ (Rust shell), src/ (React UI)

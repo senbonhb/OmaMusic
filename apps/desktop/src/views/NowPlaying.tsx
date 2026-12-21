@@ -6,7 +6,7 @@ import { Icon } from "../components/Icon";
 import { QualityBadge } from "../components/QualityBadge";
 
 /** Muted picture slaved to the daemon's clock; the daemon alone makes sound. */
-function SyncedVideo({ player, src, onError }: { player: PlayerState; src: string; onError: () => void }) {
+function SyncedVideo({ player, src, poster, onError }: { player: PlayerState; src: string; poster?: string; onError: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
 
   const sync = () => {
@@ -20,10 +20,10 @@ function SyncedVideo({ player, src, onError }: { player: PlayerState; src: strin
   };
   useEffect(sync, [player.position_ms, player.state, src]);
 
-  return <video ref={video} className="cover" src={src} muted playsInline onLoadedMetadata={sync} onError={onError} />;
+  return <video ref={video} className="cover" src={src} poster={poster} muted playsInline onLoadedMetadata={sync} onError={onError} />;
 }
 
-export function NowPlaying({ onClose }: { onClose: () => void }) {
+export function NowPlaying({ closing, onClose }: { closing: boolean; onClose: () => void }) {
   const { player, run } = useApp();
   const [theater, setTheater] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -36,7 +36,7 @@ export function NowPlaying({ onClose }: { onClose: () => void }) {
   const first = (player.queue_index ?? -1) + 1;
 
   return (
-    <div className={`nowplaying ${theater && video ? "theater" : ""}`}>
+    <div className={`nowplaying ${theater && video ? "theater" : ""} ${closing ? "closing" : ""}`} inert={closing}>
       {/* The blurred artwork tints the page without reading its pixels. */}
       {art && <img className="backdrop" src={art} alt="" />}
       <button className="icon close" title="Close (Esc)" aria-label="Close Now Playing" onClick={onClose}>
@@ -45,7 +45,7 @@ export function NowPlaying({ onClose }: { onClose: () => void }) {
       {playing ? (
         <>
           <div className="stage">
-            {video ? <SyncedVideo player={player} src={src} onError={() => setFailed(src)} /> : <Cover track={track} />}
+            {video ? <SyncedVideo player={player} src={src} poster={art ?? undefined} onError={() => setFailed(src)} /> : <Cover track={track} eager />}
           </div>
           <div className="meta">
             <h2>{track.title}</h2>
@@ -67,7 +67,7 @@ export function NowPlaying({ onClose }: { onClose: () => void }) {
                 <h6>Up next</h6>
                 {player.queue.slice(first, first + 4).map((t, i) => (
                   <button key={`${t.id}-${i}`} className="next-row" onClick={() => run({ cmd: "jump", index: first + i })}>
-                    <Cover track={t} />
+                    <Cover track={t} eager />
                     <span>
                       <strong>{t.title}</strong>
                       <span className="dim">{artistOf(t)}</span>

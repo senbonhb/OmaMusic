@@ -3,6 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { currentState, request, type Command, type Library, type PlayerState } from "./api";
 import { AppContext } from "./context";
+import { uniqueSongs } from "./grouping";
+import { type Kind, KindToggle, noneOfKind, ofKind } from "./components/KindToggle";
+import { usePresence } from "./motion";
 import { PlayButtons, summary } from "./components/Hero";
 import { Icon } from "./components/Icon";
 import { Sidebar, type Page } from "./components/Sidebar";
@@ -29,6 +32,13 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const search = useRef<HTMLInputElement>(null);
+  // Each section and playlist remembers its own choice.
+  const [kinds, setKinds] = useState<Record<string, Kind>>({});
+  const playingPanel = usePresence(nowPlaying);
+  const queuePanel = usePresence(queueOpen);
+  // A dismissed notice keeps its text while it leaves.
+  const lastMessage = useRef("");
+  const noticeBar = usePresence(!!(notice ?? (player?.error === dismissed ? null : player?.error)));
   // Read by the key handler without re-binding it on every position update.
   const position = useRef(0);
   position.current = player?.position_ms ?? 0;
@@ -74,7 +84,7 @@ export default function App() {
       if (typing) return;
       if (e.key === "Escape") {
         // Topmost layer first.
-        if (document.querySelector(".queue")) setQueueOpen(false);
+        if (document.querySelector(".queue:not(.closing)")) setQueueOpen(false);
         else setNowPlaying(false);
         return;
       }
@@ -112,9 +122,14 @@ export default function App() {
   );
   const error = app.player.error === dismissed ? null : app.player.error;
   const message = notice ?? error;
+  if (message) lastMessage.current = message;
   const list = library.playlists.find((p) => p.id === page);
   // A deleted playlist falls back to the home page.
   const section = typeof page === "number" ? (list ? null : "Albums") : page;
+  const kind = kinds[page] ?? "all";
+  const shown = matches.filter(ofKind(kind));
+  const songs = section === "Songs" ? uniqueSongs(shown) : [];
+  const hidden = kind !== "all" && !shown.length && ["Songs", "Albums", "Artists"].includes(section ?? "");
   const detail = (section === "Albums" || section === "Artists") && open !== null;
 
   const go = (next: Page) => {
@@ -139,48 +154,52 @@ export default function App() {
                 )}
                 <h1>{section ?? "Playlist"}</h1>
               </div>
-              <label className="search">
-                <Icon name="search" />
-                <input
-                  type="search"
-                  ref={search}
-                  placeholder="Search"
-                  aria-label="Search the library"
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value);
-                    // Only these three filter their own contents.
-                    if (e.target.value && !["Songs", "Albums", "Artists"].includes(section ?? "")) go("Songs");
-                  }}
-                />
-                <kbd>/</kbd>
-              </label>
+              <div className="filters">
+                {section !== "Folders" && <KindToggle value={kind} onChange={(k) => setKinds({ ...kinds, [page]: k })} />}
+                <label className="search">
+                  <Icon name="search" />
+                  <input
+                    type="search"
+                    ref={search}
+                    placeholder="Search"
+                    aria-label="Search the library"
+                    value={query}
+                    onChange={(e) => {
+                      setQuery(e.target.value);
+                      // Only these three filter their own contents.
+                      if (e.target.value && !["Songs", "Albums", "Artists"].includes(section ?? "")) go("Songs");
+                    }}
+                  />
+                  <kbd>/</kbd>
+                </label>
+              </div>
             </header>
-            <section key={`${page}/${open}`}>
-              {section === "Songs" &&
+            <section className="page" key={`${page}/${open}`}>
+              {hidden && <p className="empty">{noneOfKind(kind)}</p>}
+              {!hidden && section === "Songs" &&
                 (library.tracks.length ? (
                   <>
                     <div className="toolbar">
-                      <PlayButtons tracks={matches} />
-                      <span className="dim">{summary(matches)}</span>
+                      <PlayButtons tracks={songs} />
+                      <span className="dim">{summary(songs)}</span>
                     </div>
-                    <TrackTable tracks={matches} />
+                    <TrackTable tracks={songs} />
                   </>
                 ) : (
                   <p className="empty">No music yet. Add a folder under Folders.</p>
                 ))}
-              {section === "Albums" && <Albums tracks={matches} open={open} onOpen={setOpen} />}
-              {section === "Artists" && <Artists tracks={matches} open={open} onOpen={setOpen} />}
+              {!hidden && section === "Albums" && <Albums tracks={shown} open={open} onOpen={setOpen} />}
+              {!hidden && section === "Artists" && <Artists tracks={shown} open={open} onOpen={setOpen} />}
               {section === "Folders" && <Folders />}
-              {list && <PlaylistView list={list} />}
+              {list && <PlaylistView list={list} kind={kind} />}
             </section>
           </main>
         </div>
-        {nowPlaying && <NowPlaying onClose={() => setNowPlaying(false)} />}
-        {queueOpen && <Queue onClose={() => setQueueOpen(false)} />}
-        {message && (
-          <div className="notice" role="status">
-            <span>{message}</span>
+        {playingPanel.mounted && <NowPlaying closing={playingPanel.closing} onClose={() => setNowPlaying(false)} />}
+        {queuePanel.mounted && <Queue closing={queuePanel.closing} onClose={() => setQueueOpen(false)} />}
+        {noticeBar.mounted && (
+          <div className={`notice ${noticeBar.closing ? "closing" : ""}`} role="status" inert={noticeBar.closing}>
+            <span>{lastMessage.current}</span>
             <button onClick={() => (notice ? setNotice(null) : setDismissed(error))}>Dismiss</button>
           </div>
         )}

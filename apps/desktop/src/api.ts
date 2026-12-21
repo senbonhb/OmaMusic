@@ -32,6 +32,18 @@ export type PlayerState = {
   scanning: boolean;
   queue_index: number | null;
   error: string | null;
+  import?: ImportStatus;
+};
+
+/** An import: its progress, or how the last one ended. */
+export type ImportStatus = {
+  running: boolean;
+  name: string;
+  done: number;
+  total: number;
+  failed: string[];
+  error: string | null;
+  note: string | null;
 };
 
 export type Playlist = { id: number; name: string; track_ids: number[] };

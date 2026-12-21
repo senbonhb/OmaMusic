@@ -168,6 +168,8 @@ impl Daemon {
 
     fn spawn(socket: &Path) -> Child {
         Process::new(env!("CARGO_BIN_EXE_omamusicd"))
+            .env("OMAMUSIC_YTDLP", socket.with_extension("ytdlp"))
+            .env("OMAMUSIC_CURL", socket.with_extension("curl"))
             .env("OMAMUSIC_SOCK", socket)
             .env("OMAMUSIC_OUTPUT", "null")
             .env("OMAMUSIC_NO_DESKTOP", "1")
@@ -466,4 +468,178 @@ fn an_unreadable_subfolder_keeps_its_tracks() {
     let kept = library().tracks.len();
     mode(0o755);
     assert_eq!(kept, 1);
+}
+
+const PLAYLIST_LINK: &str = "https://www.youtube.com/playlist?list=PLtest";
+
+/// A stand-in for `yt-dlp`: it lists whatever `.json` holds and "downloads" a local file.
+fn fake_ytdlp(daemon: &Daemon, listing: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let source = file("audio-alac.mp4");
+    let json = daemon.socket.with_extension("json");
+    let log = daemon.socket.with_extension("log");
+    std::fs::write(&json, listing).unwrap();
+    let _ = std::fs::remove_file(&log);
+    let script = format!(
+        r#"#!/bin/sh
+for last; do :; done
+case " $* " in *" -J "*) cat '{json}'; exit;; esac
+id=${{last#*v=}}
+echo "$id" >> '{log}'
+while [ "$1" != "-P" ]; do shift; done
+if [ "$id" = bbbbbbbbbbb ]; then echo 'ERROR: Private video' >&2; exit 1; fi
+if [ "$id" = sssssssssss ]; then sleep 30; fi
+cp '{source}' "$2/Song $id [$id].m4a"
+"#,
+        json = json.display(),
+        log = log.display(),
+        source = source.display(),
+    );
+    let program = daemon.socket.with_extension("ytdlp");
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn listing(ids: &[&str]) -> String {
+    let entries: Vec<String> = ids.iter().map(|id| format!(r#"{{"id":"{id}","title":"Title {id}"}}"#)).collect();
+    format!(r#"{{"_type":"playlist","id":"PLtest","title":"Road/Trip","entries":[{}]}}"#, entries.join(","))
+}
+
+fn import(daemon: &Daemon) -> omamusic_protocol::ImportStatus {
+    assert!(daemon.send(Command::Import { url: PLAYLIST_LINK.into() }).ok);
+    daemon.until("import finished", |s| s.import.as_ref().is_some_and(|i| !i.running)).import.unwrap()
+}
+
+/// Titles of the files in the first playlist, in order.
+fn playlist_files(daemon: &Daemon) -> Vec<String> {
+    let library = daemon.send(Command::Library).library.unwrap();
+    library.playlists[0]
+        .track_ids
+        .iter()
+        .map(|id| {
+            let path = &library.tracks.iter().find(|t| t.id == *id).unwrap().path;
+            path.rsplit_once('[').unwrap().1.split_once(']').unwrap().0.to_string()
+        })
+        .collect()
+}
+
+#[test]
+fn import_mirrors_a_playlist_and_fetches_only_new_songs() {
+    let daemon = Daemon::start("import");
+    let calls = || std::fs::read_to_string(daemon.socket.with_extension("log")).unwrap_or_default();
+
+    fake_ytdlp(&daemon, &listing(&["ccccccccccc", "bbbbbbbbbbb", "aaaaaaaaaaa"]));
+    let first = import(&daemon);
+    assert_eq!((first.done, first.total, first.error), (3, 3, None));
+    assert_eq!(first.failed, ["Title bbbbbbbbbbb: Private video"]);
+    let library = daemon.send(Command::Library).library.unwrap();
+    assert_eq!(library.playlists[0].name, "Road/Trip");
+    assert!(library.tracks.iter().all(|t| t.path.contains("/YouTube/Road Trip/")));
+    assert_eq!(playlist_files(&daemon), ["ccccccccccc", "aaaaaaaaaaa"]);
+
+    // Upstream drops one song and adds another.
+    fake_ytdlp(&daemon, &listing(&["aaaaaaaaaaa", "ddddddddddd"]));
+    import(&daemon);
+    assert_eq!(calls(), "ddddddddddd\n");
+    assert_eq!(playlist_files(&daemon), ["aaaaaaaaaaa", "ddddddddddd"]);
+    let library = daemon.send(Command::Library).library.unwrap();
+    assert_eq!((library.playlists.len(), library.tracks.len()), (1, 3), "removed songs stay on disk");
+
+    let state = daemon.state(Command::PlayTracks { ids: library.playlists[0].track_ids.clone(), start: 0 });
+    assert_eq!(state.state, PlaybackState::Playing);
+    daemon.until("m4a plays", |s| s.position_ms > 100);
+}
+
+#[test]
+fn import_can_be_cancelled_and_rejects_other_links() {
+    let daemon = Daemon::start("cancel");
+    assert!(!daemon.send(Command::Import { url: "https://example.com/watch?v=a".into() }).ok);
+
+    fake_ytdlp(&daemon, &listing(&["aaaaaaaaaaa", "sssssssssss", "ddddddddddd"]));
+    assert!(daemon.send(Command::Import { url: PLAYLIST_LINK.into() }).ok);
+    daemon.until("on the slow song", |s| s.import.as_ref().is_some_and(|i| i.done == 1));
+    assert!(!daemon.send(Command::Import { url: PLAYLIST_LINK.into() }).ok, "one at a time");
+    daemon.send(Command::CancelImport);
+    let end = daemon.until("stopped", |s| s.import.as_ref().is_some_and(|i| !i.running)).import.unwrap();
+    assert_eq!((end.done, end.error, end.failed.len()), (1, None, 0));
+    assert_eq!(playlist_files(&daemon), ["aaaaaaaaaaa"]);
+}
+
+/// Writes an executable shell script for the daemon to call in place of a tool.
+fn stand_in(path: &Path, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(path, format!("#!/bin/sh\n{script}")).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn spotify_import_takes_only_matching_songs() {
+    let daemon = Daemon::start("spotify");
+    let dir = daemon.socket.with_extension("fake");
+    std::fs::create_dir_all(&dir).unwrap();
+    let log = dir.join("log");
+    let _ = std::fs::remove_file(&log);
+
+    let song = |c: &str, title: &str| {
+        format!(r#"{{"uri":"spotify:track:{}","title":"{title}","subtitle":"Band","duration":3000}}"#, c.repeat(22))
+    };
+    let entity = format!(
+        r#"{{"type":"playlist","name":"Mix","trackList":[{},{}]}}"#,
+        song("a", "Kept"),
+        song("b", "Only Remixed")
+    );
+    std::fs::write(
+        dir.join("page"),
+        format!(r#"<script id="__NEXT_DATA__">{{"props":{{"pageProps":{{"state":{{"data":{{"entity":{entity}}}}}}}}}}}</script>"#),
+    )
+    .unwrap();
+    stand_in(&daemon.socket.with_extension("curl"), &format!("cat '{}'", dir.join("page").display()));
+
+    // Each search finds one video whose title matches; the second turns out to be by someone else.
+    for (query, id, title, artist) in
+        [("Kept", "kkkkkkkkkkk", "Kept", "Band"), ("Only", "ooooooooooo", "Only Remixed", "Other")]
+    {
+        std::fs::write(
+            dir.join(format!("search-{query}")),
+            format!(r#"{{"entries":[{{"id":"{id}","title":"{title}"}}]}}"#),
+        )
+        .unwrap();
+        std::fs::write(dir.join(id), format!(r#"{{"track":"{title}","artists":["{artist}"],"duration":3}}"#)).unwrap();
+    }
+    stand_in(
+        &daemon.socket.with_extension("ytdlp"),
+        &format!(
+            r#"for last; do :; done
+echo "$last" >> '{log}'
+case "$last" in
+  *search?q=Kept*) cat '{dir}/search-Kept'; exit;;
+  *search?q=Only*) cat '{dir}/search-Only'; exit;;
+esac
+id=${{last#*v=}}
+case " $* " in *" -J "*) cat '{dir}/'"$id"; exit;; esac
+while [ "$1" != "-P" ]; do shift; done
+cp '{source}' "$2/Song [$id].m4a"
+"#,
+            log = log.display(),
+            dir = dir.display(),
+            source = file("audio-alac.mp4").display(),
+        ),
+    );
+
+    let import = || {
+        let url = format!("https://open.spotify.com/playlist/{}?si=x", "p".repeat(22));
+        assert!(daemon.send(Command::Import { url }).ok);
+        daemon.until("import finished", |s| s.import.as_ref().is_some_and(|i| !i.running)).import.unwrap()
+    };
+    let first = import();
+    assert_eq!((first.done, first.total, first.error, first.note), (2, 2, None, None));
+    assert_eq!(first.failed, ["Only Remixed: the artist differs"]);
+    let library = daemon.send(Command::Library).library.unwrap();
+    assert_eq!((library.playlists[0].name.as_str(), library.playlists[0].track_ids.len()), ("Mix", 1));
+    assert!(library.tracks[0].path.contains("/Spotify/Mix/"), "{}", library.tracks[0].path);
+
+    // The song already saved is not searched for again.
+    std::fs::remove_file(&log).unwrap();
+    import();
+    assert!(!std::fs::read_to_string(&log).unwrap().contains("Kept"));
 }

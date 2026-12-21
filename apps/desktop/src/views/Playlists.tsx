@@ -3,18 +3,22 @@ import { useApp } from "../context";
 import { ConfirmButton } from "../components/ConfirmButton";
 import { Hero, summary } from "../components/Hero";
 import { Icon } from "../components/Icon";
+import { type Kind, noneOfKind, ofKind } from "../components/KindToggle";
 import { TrackTable } from "../components/TrackTable";
 
-export function PlaylistView({ list }: { list: Playlist }) {
+export function PlaylistView({ list, kind }: { list: Playlist; kind: Kind }) {
   const { library, run } = useApp();
   const byId = new Map(library.tracks.map((t) => [t.id, t]));
   // Entries whose track has gone are already dropped by the database.
-  const tracks = list.track_ids.map((id) => byId.get(id)).filter((t): t is Track => !!t);
+  const all = list.track_ids.map((id) => byId.get(id)).filter((t): t is Track => !!t);
+  // The toggle only hides rows. Edits are made to the whole list, by each row's place in it.
+  const rows = all.map((track, place) => ({ track, place })).filter(({ track }) => ofKind(kind)(track));
+  const tracks = rows.map((r) => r.track);
 
   const save = (track_ids: number[]) => run({ cmd: "set_playlist", id: list.id, track_ids });
   const move = (from: number, to: number) => {
-    const ids = tracks.map((t) => t.id);
-    ids.splice(to, 0, ...ids.splice(from, 1));
+    const ids = all.map((t) => t.id);
+    ids.splice(rows[to].place, 0, ...ids.splice(rows[from].place, 1));
     save(ids);
   };
 
@@ -39,14 +43,14 @@ export function PlaylistView({ list }: { list: Playlist }) {
               >
                 <Icon name="down" />
               </button>
-              <button className="icon" aria-label={`Remove ${t.title}`} onClick={() => save(tracks.filter((_, j) => j !== i).map((x) => x.id))}>
+              <button className="icon" aria-label={`Remove ${t.title}`} onClick={() => save(all.filter((_, j) => j !== rows[i].place).map((x) => x.id))}>
                 <Icon name="remove" />
               </button>
             </>
           )}
         />
       ) : (
-        <p className="empty">Empty. Add songs with the ⋯ menu on any song.</p>
+        <p className="empty">{all.length ? noneOfKind(kind) : "Empty. Add songs with the ⋯ menu on any song."}</p>
       )}
     </>
   );

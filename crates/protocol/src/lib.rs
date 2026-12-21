@@ -75,6 +75,24 @@ pub struct PlayerState {
     pub queue_index: Option<usize>,
     /// Most recent playback problem, if any.
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import: Option<ImportStatus>,
+}
+
+/// Progress of a YouTube import, or how the last one ended.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ImportStatus {
+    pub running: bool,
+    /// Playlist or video title; empty until the link has been read.
+    pub name: String,
+    pub done: u32,
+    pub total: u32,
+    /// Songs that could not be saved, each with the reason.
+    pub failed: Vec<String>,
+    /// Why the whole import stopped.
+    pub error: Option<String>,
+    /// Something the listener should know, such as a list having been cut short.
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -141,6 +159,11 @@ pub enum Command {
     /// Streams a `Response` whenever the state changes.
     Subscribe,
     Rescan,
+    /// Save a YouTube video or playlist into the music folder.
+    Import {
+        url: String,
+    },
+    CancelImport,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

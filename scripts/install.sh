@@ -42,3 +42,9 @@ if command -v omarchy >/dev/null; then
 fi
 
 echo "Installed. Open OmaMusic from the app launcher."
+
+# /usr/bin usually comes before ~/.local/bin, so an older package would win in a terminal.
+if [[ -x /usr/bin/omamusic ]]; then
+  echo "Warning: a system package is also installed: $(pacman -Q omamusic 2>/dev/null || echo /usr/bin/omamusic)"
+  echo "Remove it with: sudo pacman -R omamusic"
+fi

@@ -10,7 +10,8 @@ use omamusic_protocol::{Command, PlayerState, QUIT_MESSAGE, Response};
 const USAGE: &str = "usage: omamusicctl <command>
   play [files...]   enqueue <files...>   pause   toggle   stop
   next   prev   seek <seconds>   volume <0-100>   bit-perfect <on|off>
-  status [--json]   watch   rescan   library   quit";
+  status [--json]   watch   rescan   library   quit
+  import <youtube or spotify link>   cancel-import";
 
 fn main() -> ExitCode {
     match run() {
@@ -53,17 +54,15 @@ fn run() -> Result<bool> {
         "rescan" => Command::Rescan,
         "library" => Command::Library,
         "quit" => Command::Quit,
+        "import" => return follow_import(arg()?),
+        "cancel-import" => Command::CancelImport,
         "watch" => Command::Subscribe,
         _ => bail!(USAGE),
     };
     let watch = command == Command::Subscribe;
     let json = rest.iter().any(|a| a == "--json");
 
-    let path = omamusic_protocol::socket_path().context("XDG_RUNTIME_DIR is not set")?;
-    let mut stream = UnixStream::connect(&path)
-        .with_context(|| format!("is omamusicd running? cannot connect to {}", path.display()))?;
-    writeln!(stream, "{}", serde_json::to_string(&command)?)?;
-
+    let stream = connect(&command)?;
     for line in BufReader::new(stream).lines() {
         let line = line?;
         let response: Response = serde_json::from_str(&line)?;
@@ -87,6 +86,46 @@ fn run() -> Result<bool> {
         }
         if response.message.as_deref() == Some(QUIT_MESSAGE) {
             return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn connect(command: &Command) -> Result<UnixStream> {
+    let path = omamusic_protocol::socket_path().context("XDG_RUNTIME_DIR is not set")?;
+    let mut stream = UnixStream::connect(&path)
+        .with_context(|| format!("is omamusicd running? cannot connect to {}", path.display()))?;
+    writeln!(stream, "{}", serde_json::to_string(command)?)?;
+    Ok(stream)
+}
+
+/// Starts an import and reports its progress until it ends.
+fn follow_import(url: &str) -> Result<bool> {
+    let mut reply = String::new();
+    BufReader::new(connect(&Command::Import { url: url.into() })?).read_line(&mut reply)?;
+    let reply: Response = serde_json::from_str(&reply)?;
+    if !reply.ok {
+        bail!(clean(&reply.message.unwrap_or_default()));
+    }
+    let mut shown = None;
+    for line in BufReader::new(connect(&Command::Subscribe)?).lines() {
+        let response: Response = serde_json::from_str(&line?)?;
+        let Some(status) = response.state.and_then(|s| s.import) else { continue };
+        if shown != Some((status.done, status.total)) && status.total > 0 {
+            shown = Some((status.done, status.total));
+            println!("{} of {}  {}", status.done, status.total, clean(&status.name));
+        }
+        if !status.running {
+            if let Some(note) = &status.note {
+                eprintln!("{}", clean(note));
+            }
+            for failed in &status.failed {
+                eprintln!("skipped: {}", clean(failed));
+            }
+            if let Some(e) = &status.error {
+                eprintln!("{}", clean(e));
+            }
+            return Ok(status.error.is_none() && status.failed.is_empty());
         }
     }
     Ok(false)

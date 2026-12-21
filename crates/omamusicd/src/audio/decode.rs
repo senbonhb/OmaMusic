@@ -46,7 +46,7 @@ pub struct Source {
 impl Source {
     pub fn open(path: &Path) -> Result<Self> {
         if !is_allowed(path) {
-            bail!("unsupported file type (only .flac, .mp3, .mp4)");
+            bail!("unsupported file type (only .flac, .mp3, .mp4, .m4a)");
         }
         // A FIFO or device node would block the reader forever.
         if !std::fs::metadata(path)?.is_file() {

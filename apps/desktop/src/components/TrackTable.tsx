@@ -1,5 +1,6 @@
 import { artistOf, albumOf, formatTime, type Track } from "../api";
 import { useApp } from "../context";
+import { sameSong } from "../grouping";
 import { Cover } from "./Cover";
 import { Icon } from "./Icon";
 
@@ -32,7 +33,9 @@ export function TrackTable({ tracks, actions, onPlay, currentIndex, albumOrder }
       </thead>
       <tbody>
         {tracks.map((t, i) => {
-          const current = currentIndex === undefined ? player.track?.path === t.path : currentIndex === i;
+          // Another copy of the playing song counts: a list may show a different one.
+          const current =
+            currentIndex === undefined ? !!player.track && sameSong(player.track, t) : currentIndex === i;
           return (
             <tr
               key={`${t.id}-${i}`}

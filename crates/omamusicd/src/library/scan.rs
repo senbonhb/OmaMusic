@@ -15,6 +15,14 @@ use crate::audio::probe::is_allowed;
 impl Library {
     /// Brings the database in line with the folders; unchanged files are only stat'ed.
     pub(super) fn scan(&self) -> Result<()> {
+        // Read before walking, so a file indexed during the walk is not taken for a deleted one.
+        let known: HashMap<String, (String, Option<String>)> = {
+            let db = self.0.db.lock().unwrap();
+            let mut query = db.prepare("SELECT path, stamp, art_path FROM tracks")?;
+            let rows = query.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+
         let folders = self.folders()?;
         let mut files = Vec::new();
         let mut unreadable = Vec::new();
@@ -23,22 +31,14 @@ impl Library {
             walk(Path::new(folder), &mut visited, &mut files, &mut unreadable);
         }
 
-        let known: HashMap<String, (String, Option<String>)> = {
-            let db = self.0.db.lock().unwrap();
-            let mut query = db.prepare("SELECT path, stamp, art_path FROM tracks")?;
-            let rows = query.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
-            rows.collect::<rusqlite::Result<_>>()?
-        };
-
         let mut present = HashSet::new();
         // A cover added or changed beside the music counts as a change too.
         let mut covers: HashMap<PathBuf, String> = HashMap::new();
         for path in files {
             let Some(text) = path.to_str() else { continue };
             let Some(audio) = stamp(&path) else { continue };
-            let cover = covers
-                .entry(path.parent().unwrap_or(&path).to_path_buf())
-                .or_insert_with(|| folder_cover_path(&path).and_then(|c| stamp(&c)).unwrap_or_default());
+            let cover =
+                covers.entry(path.parent().unwrap_or(&path).to_path_buf()).or_insert_with(|| cover_stamp(&path));
             let stamp = format!("{audio}|{cover}");
             let unchanged = known
                 .get(text)
@@ -68,7 +68,7 @@ impl Library {
         Ok(())
     }
 
-    fn upsert(&self, t: &Track, stamp: &str) -> Result<()> {
+    pub(super) fn upsert(&self, t: &Track, stamp: &str) -> Result<()> {
         let tag = if t.quality_tag == QualityTag::Lossless { "LOSSLESS" } else { "COMPRESSED" };
         self.0.db.lock().unwrap().execute(
             "INSERT INTO tracks (path, stamp, title, artist, album, album_artist, track_no, disc_no,
@@ -127,4 +127,13 @@ fn stamp(path: &Path) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
     let modified = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
     Some(format!("{}:{}", modified.as_nanos(), meta.len()))
+}
+
+fn cover_stamp(track: &Path) -> String {
+    folder_cover_path(track).and_then(|c| stamp(&c)).unwrap_or_default()
+}
+
+/// Changes when the file or the cover beside it does.
+pub(super) fn file_stamp(path: &Path) -> Option<String> {
+    Some(format!("{}|{}", stamp(path)?, cover_stamp(path)))
 }
