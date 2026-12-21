@@ -8,8 +8,8 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use omamusic_protocol::{Command, PlaybackState, PlayerState, QualityTag, Response};
-use omamusicd::decode::Source;
-use omamusicd::probe::probe;
+use omamusicd::audio::decode::Source;
+use omamusicd::audio::probe::probe;
 
 const SECS: u64 = 3;
 
@@ -436,4 +436,34 @@ fn queue_edits_covers_and_settings() {
     let daemon = daemon.restart();
     let state = daemon.state(Command::Status);
     assert_eq!((state.volume, state.bit_perfect), (0.25, true));
+}
+
+#[test]
+fn removing_the_last_entry_while_it_plays_stops() {
+    let daemon = Daemon::start("remove-last");
+    daemon.send(Command::Play { paths: paths(&["cd.flac", "hires.flac"]) });
+    daemon.state(Command::Next);
+    let after = daemon.state(Command::Remove { index: 1 });
+    assert_eq!((after.state, after.queue.len(), after.queue_index), (PlaybackState::Stopped, 1, Some(0)));
+}
+
+#[test]
+fn an_unreadable_subfolder_keeps_its_tracks() {
+    use std::os::unix::fs::PermissionsExt;
+    let daemon = Daemon::start("unreadable");
+    let album = daemon.socket.with_extension("music").join("album");
+    let library = || daemon.send(Command::Library).library.unwrap();
+    std::fs::create_dir(&album).unwrap();
+    std::fs::copy(file("cd.flac"), album.join("a.flac")).unwrap();
+    daemon.wait(|| library().tracks.len() == 1, "indexed");
+    daemon.until("scan done", |s| !s.scanning);
+
+    let mode = |bits| std::fs::set_permissions(&album, std::fs::Permissions::from_mode(bits)).unwrap();
+    mode(0o000);
+    daemon.send(Command::Rescan);
+    std::thread::sleep(Duration::from_millis(500));
+    daemon.until("rescan done", |s| !s.scanning);
+    let kept = library().tracks.len();
+    mode(0o755);
+    assert_eq!(kept, 1);
 }

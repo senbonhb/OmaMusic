@@ -5,7 +5,7 @@ use std::os::unix::net::UnixStream;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
-use omamusic_protocol::{Command, PlayerState, Response};
+use omamusic_protocol::{Command, PlayerState, QUIT_MESSAGE, Response};
 
 const USAGE: &str = "usage: omamusicctl <command>
   play [files...]   enqueue <files...>   pause   toggle   stop
@@ -84,6 +84,9 @@ fn run() -> Result<bool> {
         }
         if !watch {
             return Ok(response.ok);
+        }
+        if response.message.as_deref() == Some(QUIT_MESSAGE) {
+            return Ok(true);
         }
     }
     Ok(false)

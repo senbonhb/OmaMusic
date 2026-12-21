@@ -15,7 +15,7 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::{Time, TimeBase, Timestamp};
 
-use crate::probe::{is_allowed, quality_for};
+use crate::audio::probe::{is_allowed, quality_for};
 
 /// `Track::codec` of a video that has no audio track.
 const NO_AUDIO: &str = "no audio";

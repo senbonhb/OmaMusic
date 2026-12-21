@@ -8,10 +8,10 @@ use std::time::Duration;
 use anyhow::Result;
 use omamusic_protocol::{PlaybackState, PlayerState, Track};
 
-use crate::decode::Source;
+use crate::audio::decode::Source;
+use crate::audio::output::Output;
 use crate::library::Library;
-use crate::media_server::MediaServer;
-use crate::output::Output;
+use crate::server::media::MediaServer;
 
 /// Requests carry already-probed tracks so probing never stalls playback.
 pub enum Request {
@@ -232,6 +232,11 @@ impl Engine {
         self.stop();
         self.queue.remove(index);
         self.queue_rev += 1;
+        // Removing what is playing, with nothing after it, ends the queue like `Next` does.
+        if index == current && current == self.queue.len() {
+            self.index = 0;
+            return;
+        }
         self.index = if index < current { current - 1 } else { current };
         self.index = self.index.min(self.queue.len().saturating_sub(1));
         if state != PlaybackState::Stopped && !self.queue.is_empty() {

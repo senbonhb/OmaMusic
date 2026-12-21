@@ -238,12 +238,27 @@ PopupCard {
       font.pixelSize: Style.font.caption
     }
 
-    Button {
+    Row {
       anchors.horizontalCenter: parent.horizontalCenter
-      text: popup.strings.t("open")
-      foreground: popup.ink
-      bordered: true
-      onClicked: popup.widget.launch()
+      spacing: Style.space(8)
+
+      Button {
+        text: popup.strings.t("open")
+        foreground: popup.ink
+        bordered: true
+        onClicked: popup.widget.launch()
+      }
+      // Stops the daemon too, so nothing is left running in the background.
+      Button {
+        visible: popup.player !== null
+        text: popup.strings.t("quit")
+        foreground: popup.ink
+        bordered: true
+        onClicked: {
+          popup.widget.send({ cmd: "quit" })
+          popup.widget.close()
+        }
+      }
     }
   }
 }

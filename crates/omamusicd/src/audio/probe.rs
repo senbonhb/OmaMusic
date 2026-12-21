@@ -5,7 +5,7 @@ use std::path::Path;
 use anyhow::Result;
 use omamusic_protocol::{QualityTag, Track};
 
-use crate::decode::Source;
+use crate::audio::decode::Source;
 
 pub const ALLOWED_EXTENSIONS: [&str; 3] = ["flac", "mp3", "mp4"];
 

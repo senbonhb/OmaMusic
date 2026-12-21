@@ -1,16 +1,13 @@
 use anyhow::{Context, Result};
 
-pub mod decode;
+pub mod audio;
 pub mod desktop;
-pub mod discord;
-pub mod engine;
-pub mod ipc;
 pub mod library;
-pub mod media_server;
-pub mod output;
-pub mod probe;
+pub mod server;
 
-use crate::{library::Library, media_server::MediaServer};
+use crate::audio::engine;
+use crate::library::Library;
+use crate::server::{ipc, media::MediaServer};
 
 /// Runs the audio daemon until it is told to quit.
 pub fn run() -> Result<()> {
@@ -21,7 +18,7 @@ pub fn run() -> Result<()> {
     let media = MediaServer::start().inspect_err(|e| eprintln!("video server: {e:#}")).ok();
     let engine = engine::spawn(media, library.clone());
     if std::env::var_os("OMAMUSIC_NO_DESKTOP").is_none() {
-        desktop::start(engine.clone(), library.clone());
+        desktop::start(engine.clone());
     }
     eprintln!("omamusicd listening on {}", path.display());
     server.run(engine, library)

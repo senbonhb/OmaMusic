@@ -1,6 +1,6 @@
 # Builds the package from this source tree: run `makepkg -si` in this directory.
 pkgname=omamusic
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc="Local-only lossless music player for Omarchy (FLAC, MP3, MP4)"
 arch=('x86_64')
@@ -14,7 +14,6 @@ optdepends=('ffmpeg: poster frames for video files'
             'gst-plugins-bad: video in the main window'
             'gst-libav: H.264/AAC video in the main window'
             'gst-plugin-dav1d: AV1 video in the main window'
-            'discord: show the playing song on your profile'
             'qt6-multimedia-ffmpeg: video in the bar dropdown')
 install=omamusic.install
 # The bundled SQLite does not link with makepkg's LTO flags.
@@ -26,7 +25,7 @@ prepare() {
   mkdir -p "$srcdir/$pkgname"
   tar -C "$startdir/../.." \
     --exclude=./target --exclude=./testdata --exclude=node_modules --exclude=dist \
-    --exclude=./.git --exclude=./packaging -cf - . | tar -C "$srcdir/$pkgname" -xf -
+    --exclude=./.git --exclude=./packaging/arch --exclude=./bin -cf - . | tar -C "$srcdir/$pkgname" -xf -
   cd "$srcdir/$pkgname"
   cargo fetch --locked
   cd apps/desktop
@@ -62,7 +61,7 @@ package() {
   install -Dm644 "$icons/icon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/omamusic.svg"
   install -d "$pkgdir/usr/share/omamusic/omarchy-plugin"
   cp -r omarchy-plugin/. "$pkgdir/usr/share/omamusic/omarchy-plugin/"
-  install -Dm644 contrib/pipewire/omamusic-rates.conf "$pkgdir/usr/share/omamusic/omamusic-rates.conf"
+  install -Dm644 packaging/pipewire/omamusic-rates.conf "$pkgdir/usr/share/omamusic/omamusic-rates.conf"
   install -Dm644 README.md "$pkgdir/usr/share/doc/omamusic/README.md"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/omamusic/LICENSE"
 }

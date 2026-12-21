@@ -1,8 +1,33 @@
-/target
-/testdata
+# Build output
+/target/
 node_modules/
 dist/
 apps/desktop/src-tauri/gen/
+*.tsbuildinfo
+
+# Arch packaging
 packaging/arch/*.pkg.tar.*
 packaging/arch/src/
 packaging/arch/pkg/
+
+# Test media and local data
+/testdata/
+*.db
+*.db-shm
+*.db-wal
+*.log
+
+# Secrets
+.env
+.env.*
+
+# Editors and tools
+.idea/
+.vscode/
+.claude/
+*.swp
+*~
+.DS_Store
+
+# Cargo writes this inside the vendored crate
+vendor/cpal/Cargo.lock

@@ -11,7 +11,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use omamusic_protocol::{Command, PlayerState, QUIT_MESSAGE, Response, Track};
 
-use crate::engine::{Handle, Request};
+use crate::audio::engine::{Handle, Request};
 use crate::library::Library;
 
 static QUITTING: AtomicBool = AtomicBool::new(false);

@@ -21,4 +21,3 @@ ksni.workspace = true
 getrandom.workspace = true
 async-io.workspace = true
 futures-lite.workspace = true
-discord-rich-presence = "1.1.0"
