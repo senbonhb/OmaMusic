@@ -1,15 +1,18 @@
 [workspace]
 resolver = "3"
-members = ["crates/protocol", "crates/omamusicd", "apps/desktop/src-tauri"]
+members = ["app", "daemon", "protocol"]
 exclude = ["vendor/cpal"]
 
 [workspace.package]
-version = "1.1.0"
+version = "2.0.0"
 edition = "2024"
-rust-version = "1.91"
+rust-version = "1.92"
 license = "MIT"
 
 [workspace.dependencies]
+omamusic-protocol = { path = "protocol" }
+omamusicd = { path = "daemon" }
+
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

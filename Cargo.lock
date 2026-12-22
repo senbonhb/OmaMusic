@@ -2787,7 +2787,7 @@ dependencies = [
 
 [[package]]
 name = "omamusic-desktop"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "omamusic-protocol",
  "omamusicd",
@@ -2800,7 +2800,7 @@ dependencies = [
 
 [[package]]
 name = "omamusic-protocol"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2808,7 +2808,7 @@ dependencies = [
 
 [[package]]
 name = "omamusicd"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "async-io",

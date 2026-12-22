@@ -1,0 +1,28 @@
+[package]
+name = "omamusic-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+default-run = "omamusic"
+
+[[bin]]
+name = "omamusic"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+omamusic-protocol.workspace = true
+# Debug builds run the daemon themselves, so `cargo run` is the whole app.
+omamusicd.workspace = true
+serde_json.workspace = true
+tauri = { version = "=2.13.1", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+
+[features]
+default = ["custom-protocol"]
+# Serves the built frontend from the binary; `tauri dev` turns it off.
+custom-protocol = ["tauri/custom-protocol"]

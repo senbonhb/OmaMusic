@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "senbon.omamusic",
+  "name": "OmaMusic",
+  "version": "2.0.0",
+  "author": "senbon",
+  "description": "Now playing, playback controls and quality badge for the OmaMusic daemon",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "OmaMusic",
+    "description": "Local music player dropdown",
+    "category": "Media",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

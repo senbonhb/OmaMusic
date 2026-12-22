@@ -1,0 +1,24 @@
+[package]
+name = "omamusicd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+omamusic-protocol.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+symphonia.workspace = true
+cpal.workspace = true
+rtrb.workspace = true
+lofty.workspace = true
+rusqlite.workspace = true
+notify.workspace = true
+notify-debouncer-full.workspace = true
+mpris-server.workspace = true
+ksni.workspace = true
+getrandom.workspace = true
+soulseek-rs-lib.workspace = true
+async-io.workspace = true
+futures-lite.workspace = true

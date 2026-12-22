@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.0
+
+### Changed
+- Release files are named `name-os-architecture`, such as `omamusic-linux-x86_64.deb`.
+  Installed commands keep their names.
+- Binaries are no longer kept in the repository; `scripts/build-binaries.sh` puts them in `dist/`.
+- The source tree is flatter, with one folder for each program.
+
+### Removed
+- The `omamusicctl` command-line tool.
+- The container recipe for building packages; the release workflow builds them.
+
 ## 1.1.0
 
 ### New

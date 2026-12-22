@@ -28,8 +28,8 @@ def svg(skip=""):
             f'shape-rendering="crispEdges">\n' + "\n".join(rects) + "\n</svg>\n")
 
 
-icons = root / "apps/desktop/src-tauri/icons"
+icons = root / "app/icons"
 (icons / "icon.svg").write_text(svg())
-(root / "apps/desktop/src/logo.svg").write_text(svg(skip="k"))
+(root / "ui/src/logo.svg").write_text(svg(skip="k"))
 for px, name in [(256, "icon.png"), (512, "icon-512.png")]:
     subprocess.run(["rsvg-convert", "-w", str(px), "-h", str(px), icons / "icon.svg", "-o", icons / name], check=True)

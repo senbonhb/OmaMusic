@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const source = readFileSync(new URL("../omarchy-plugin/Model.js", import.meta.url), "utf8")
+const source = readFileSync(new URL("../plugin/Model.js", import.meta.url), "utf8")
   .replace(".pragma library", "");
 const Model = new Function(`${source}\nreturn { parse, fileUrl, time, plain };`)();
 

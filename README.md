@@ -5,8 +5,8 @@
   \___/|_|_|_\__,_||_|  |_|\_,_|/__/|_|\__|   ♫  local · lossless · yours
 ```
 
-A music player for **Omarchy** (Arch Linux), for people who keep their own music
-files and want them played untouched. Plays `.flac`, `.mp3`, `.mp4` and `.m4a`. No
+A music player for Linux, built for **Omarchy** (Arch Linux), for people who keep their own
+music files and want them played untouched. Plays `.flac`, `.mp3`, `.mp4` and `.m4a`. No
 streaming; the network is used only when you import, look up lyrics, or switch Soulseek on.
 
 - Native sample rate output, with a bit-perfect option
@@ -15,78 +15,91 @@ streaming; the network is used only when you import, look up lyrics, or switch S
 - **FLAC search and download** over Soulseek, with sharing back ([details](#flac-from-soulseek))
 - Synced lyrics in Now Playing, from your own `.lrc` files and tags or from [LRCLIB](https://lrclib.net)
 - Tray player menu on any desktop, Omarchy bar dropdown, media keys
-- `omamusicctl` for scripting
-
-## Run
-
-Prebuilt x86_64 binaries are in [`bin/`](bin):
-
-```bash
-sudo pacman -S --needed webkit2gtk-4.1 gtk3 libpipewire alsa-lib dbus
-./bin/omamusic
-```
-
-Keep the three files in `bin/` together: the app starts `omamusicd` from its own folder.
 
 ## Install
 
-On Ubuntu 24.04+, Debian 13+ or Fedora, take a package from the
-[releases page](https://github.com/senbonhb/OmaMusic/releases) (64-bit Intel/AMD):
+OmaMusic runs on 64-bit Intel/AMD Linux. There is no Windows or macOS version.
+
+| System | How to install |
+| --- | --- |
+| Arch, Omarchy | build the package from source |
+| Ubuntu 24.04+, Debian 13+ | `.deb` |
+| Fedora | `.rpm` |
+| Other distributions | AppImage |
+
+### Ubuntu, Debian, Fedora and others
+
+Download a package from the [releases page](https://github.com/senbonhb/OmaMusic/releases):
 
 ```bash
-sudo apt install ./OmaMusic_*_amd64.deb        # Ubuntu, Debian
-sudo dnf install ./OmaMusic-*.x86_64.rpm       # Fedora
-chmod +x OmaMusic_*.AppImage && ./OmaMusic_*.AppImage   # anything else
+sudo apt install ./omamusic-linux-x86_64.deb       # Ubuntu, Debian
+sudo dnf install ./omamusic-linux-x86_64.rpm       # Fedora
+chmod +x omamusic-linux-x86_64.AppImage && ./omamusic-linux-x86_64.AppImage   # anything else
 ```
 
-The AppImage still needs the system's PipeWire and ALSA libraries, and does not put
-`omamusicctl` on your `PATH`. On GNOME, the tray needs the AppIndicator extension. The bar
-dropdown is Omarchy only.
+Releases up to v1.1.1 use older file names, such as `OmaMusic_1.1.0_amd64.deb`.
 
-On Arch and Omarchy, build from source:
+The AppImage still needs the system's PipeWire and ALSA libraries. On GNOME, the tray needs
+the AppIndicator extension. The bar dropdown is Omarchy only.
+
+### Arch and Omarchy
 
 ```bash
 git clone https://github.com/senbonhb/OmaMusic.git
-cd OmaMusic/packaging/arch && makepkg -si      # system package
+cd OmaMusic/packaging/arch
+makepkg -si                                        # system package
 ```
 
-or, for the current user only (no sudo, needs [mise](https://mise.jdx.dev)):
+The package's install message shows how to add the bar dropdown.
+
+To install for the current user only instead (no sudo), run this from the top of the
+checkout. It needs [mise](https://mise.jdx.dev), Rust 1.92+, `clang`, `pkgconf` and the
+libraries listed below:
 
 ```bash
-./scripts/install.sh                           # installs to ~/.local
+./scripts/install.sh                               # installs to ~/.local, with the dropdown
 ```
 
-The app reads `~/Music`; add more under **Folders**. The package's install message
-shows how to add the bar dropdown and enable native sample rates.
+### Run without installing
+
+```bash
+sudo pacman -S --needed webkit2gtk-4.1 gtk3 libpipewire alsa-lib dbus
+./scripts/build-binaries.sh                        # needs Rust 1.92+, Node.js, clang, pkgconf
+./dist/omamusic-linux-x86_64
+```
+
+Keep the two files in `dist/` together: the app starts `omamusicd-linux-x86_64` from its own
+folder.
+
+### Native sample rates
+
+To let PipeWire switch to each song's sample rate, copy the config once. From a system
+package:
+
+```bash
+mkdir -p ~/.config/pipewire/pipewire.conf.d
+cp /usr/share/omamusic/omamusic-rates.conf ~/.config/pipewire/pipewire.conf.d/
+systemctl --user restart pipewire pipewire-pulse
+```
+
+From a source checkout, copy `packaging/pipewire/omamusic-rates.conf` instead. The AppImage
+does not include it.
 
 ## Use
 
+The app reads `~/Music`; add more folders under **Folders**.
+
 ```
 Space  play/pause      ← →  seek 5s      Ctrl+← →  previous/next
-/      search          Esc  close/clear  Enter     play row
+/      search (or Ctrl+F)  Esc  close/clear  Enter  play row
 ```
 
 Closing the window keeps the music playing. **Quit OmaMusic** (tray menu or bar dropdown)
-stops everything, as does `omamusicctl quit`.
+stops everything.
 
 Click the tray icon for the player menu: track details, play controls, seek, volume and
 bit-perfect. It needs a tray that supports StatusNotifierItem: KDE Plasma, Waybar and most
-others do; GNOME needs the AppIndicator extension. On distributions other than Arch,
-build from source, since the files in `bin/` are linked against Arch libraries.
-
-```bash
-omamusicctl play song.flac      # replace the queue and play
-omamusicctl enqueue *.flac      # add to the queue
-omamusicctl toggle              # also: pause, stop, next, prev
-omamusicctl seek 90             # seconds
-omamusicctl volume 70           # 0-100
-omamusicctl bit-perfect on      # or off
-omamusicctl status              # add --json for scripts
-omamusicctl watch               # print every change
-omamusicctl library             # list indexed tracks
-omamusicctl rescan
-omamusicctl quit
-```
+others do; GNOME needs the AppIndicator extension.
 
 For video, install the GStreamer plugins:
 
@@ -108,11 +121,10 @@ Under **Folders**, paste a link and press **Import**. Songs are saved to
 and order appears in the sidebar. Importing the same link again fetches only new songs;
 songs removed from the original leave the playlist but stay on disk.
 
+Imports need these programs; **Cancel** stops one that is running.
+
 ```bash
-sudo pacman -S yt-dlp ffmpeg nodejs
-omamusicctl import 'https://www.youtube.com/playlist?list=...'
-omamusicctl import 'https://open.spotify.com/playlist/...'
-omamusicctl cancel-import
+sudo pacman -S yt-dlp ffmpeg nodejs curl           # curl is for Spotify links
 ```
 
 **Spotify** links (public playlist, album or song; no login) only supply the song list.
@@ -176,49 +188,46 @@ cargo clippy --all-targets           # lints
 cargo fmt --all                      # formatting
 node scripts/test-plugin-model.mjs   # bar plugin parser test
 node scripts/test-grouping.mjs       # how songs, albums and artists are grouped
-./scripts/build-binaries.sh          # refresh bin/
-./scripts/package-linux.sh           # .deb, .rpm, AppImage into dist/ (run on Ubuntu 24.04)
+./scripts/build-binaries.sh          # release binaries into dist/
+./scripts/package-linux.sh           # .deb, .rpm, AppImage into dist/ (on Ubuntu 24.04)
 python3 scripts/make-logo.py         # regenerate icons (needs librsvg)
 ```
 
-Without an Ubuntu 24.04 machine, build the packages in a container:
-
-```bash
-podman build -t omamusic-build packaging/linux
-mkdir -p dist && podman run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/out" omamusic-build
-```
+Release packages are built on Ubuntu 24.04, so that they also run on newer systems. Pushing
+a `v*` tag makes [the release workflow](.github/workflows/release.yml) build them and attach
+them to a draft release. The workflow also lists the system packages the script needs.
 
 `cargo run` builds the UI only if it has not been built. When editing the UI, use
-`npm run tauri dev` in `apps/desktop/` for live reload.
+`npm run tauri dev` in `ui/` for live reload.
 
 ## Layout
 
 ```
-crates/
-  protocol/          messages shared by the daemon and its clients
-  omamusicd/src/
-    audio/           decoding, output, playback engine
-    library/         database, folder scanning, tags, playlists
-    server/          command socket, video stream
-    import/          YouTube and Spotify links, downloads through yt-dlp
-    discover/        Soulseek account, search, downloads and sharing
-    desktop/         tray icon, media keys
-    bin/             omamusicctl
-apps/desktop/        window: src-tauri/ (Rust shell), src/ (React UI)
-omarchy-plugin/      bar dropdown (QML)
+app/                 the window: Tauri shell in Rust
+ui/                  the window's interface: React, TypeScript, CSS
+daemon/src/          omamusicd
+  audio/             decoding, output, playback engine
+  library/           database, folder scanning, tags, playlists
+  server/            command socket, video stream
+  import/            YouTube and Spotify links, downloads through yt-dlp
+  discover/          Soulseek account, search, downloads and sharing
+  desktop/           tray icon, media keys
+protocol/            messages shared by the daemon and its clients
+plugin/              Omarchy bar dropdown (QML)
 packaging/           Arch package, Linux packages, PipeWire sample rate config
-scripts/             build, install, icons, test media
+scripts/             build, install, icons, tests
+assets/              the logo, drawn in text
 vendor/              patched cpal, see vendor/README.md
 ```
 
-The daemon does all playback and library work. The window, the bar dropdown and
-`omamusicctl` are clients of its socket.
+The daemon (`omamusicd`) does all playback and library work. The window and the bar dropdown
+are clients of its socket, which is why music continues when the window is closed.
 
 | Language | Where | Why |
 | --- | --- | --- |
-| Rust | `crates/`, `src-tauri/` | audio, library, IPC, desktop integration |
-| TypeScript, HTML, CSS | `apps/desktop/src/` | the window's interface, rendered by Tauri's webview |
-| QML, JavaScript | `omarchy-plugin/` | Omarchy's bar only loads QML plugins |
+| Rust | `app/`, `daemon/`, `protocol/` | audio, library, IPC, desktop integration |
+| TypeScript, HTML, CSS | `ui/src/` | the window's interface, rendered by Tauri's webview |
+| QML, JavaScript | `plugin/` | Omarchy's bar only loads QML plugins |
 
 ## License
 

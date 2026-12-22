@@ -1,6 +1,6 @@
 // Checks how songs, albums and artists are grouped. Usage: node scripts/test-grouping.mjs
 import assert from "node:assert/strict";
-import { albums, artists, primaryArtist, uniqueSongs } from "../apps/desktop/src/grouping.ts";
+import { albums, artists, primaryArtist, uniqueSongs } from "../ui/src/grouping.ts";
 
 let next = 0;
 const track = (title, artist, album, extra = {}) => ({
