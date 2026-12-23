@@ -5,6 +5,11 @@
   \___/|_|_|_\__,_||_|  |_|\_,_|/__/|_|\__|   ♫  local · lossless · yours
 ```
 
+[![Rust](https://img.shields.io/badge/Rust-1.92%2B-orange?logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![Linux](https://img.shields.io/badge/platform-Linux-blue?logo=linux&logoColor=white)](#install)
+[![Latest release](https://img.shields.io/github/v/release/senbonhb/OmaMusic?label=release)](https://github.com/senbonhb/OmaMusic/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/senbonhb/OmaMusic/total?label=downloads)](https://github.com/senbonhb/OmaMusic/releases)
+
 A music player for Linux, built for **Omarchy** (Arch Linux), for people who keep their own
 music files and want them played untouched. Plays `.flac`, `.mp3`, `.mp4` and `.m4a`. No
 streaming; the network is used only when you import, look up lyrics, or switch Soulseek on.
