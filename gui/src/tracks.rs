@@ -1,16 +1,16 @@
-//! The track table: what each column of a row shows.
+//! The track table that the Library and Queue pages share.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::table::{Column, TableDelegate, TableState};
-use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
+use gpui_kit::component::table::{Column, DataTable, TableDelegate, TableState};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use omamusic_protocol::Track;
 
-use crate::library::LibraryPage;
 use crate::songs::same_song;
 
 pub fn format_time(ms: Option<u64>) -> String {
@@ -18,6 +18,12 @@ pub fn format_time(ms: Option<u64>) -> String {
         Some(ms) => format!("{}:{:02}", ms / 60_000, ms / 1000 % 60),
         None => "–:––".into(),
     }
+}
+
+/// "3 songs, 12 min".
+pub fn summary(tracks: &[Track]) -> String {
+    let minutes = (tracks.iter().filter_map(|t| t.duration_ms).sum::<u64>() + 30_000) / 60_000;
+    format!("{} {}, {minutes} min", tracks.len(), if tracks.len() == 1 { "song" } else { "songs" })
 }
 
 pub fn artist_of(track: &Track) -> String {
@@ -52,20 +58,60 @@ pub fn cover(track: Option<&Track>, side: Pixels, cx: &App) -> AnyElement {
     }
 }
 
+/// Which row stands for what is playing.
+#[derive(PartialEq)]
+pub enum Current {
+    /// Any copy of this song: a list of songs may show a different one.
+    Song(Box<Track>),
+    /// One place in the queue.
+    Row(usize),
+}
+
+/// Told the number of the row.
+pub type RowAction = Rc<dyn Fn(usize, &mut App)>;
+
+/// The button at the end of every row.
+pub struct RowButton {
+    pub icon: IconName,
+    pub tooltip: &'static str,
+    pub act: RowAction,
+}
+
 pub struct Tracks {
     pub rows: Vec<Track>,
-    /// The song that is playing or paused.
-    pub current: Option<Track>,
+    pub current: Option<Current>,
     pub playing: bool,
+    /// Shown when there are no rows.
+    pub empty: &'static str,
     /// Width the columns share.
-    pub width: Pixels,
-    page: WeakEntity<LibraryPage>,
+    width: Pixels,
+    button: RowButton,
 }
 
 impl Tracks {
-    pub fn new(page: WeakEntity<LibraryPage>) -> Self {
-        Self { rows: Vec::new(), current: None, playing: false, width: Pixels::ZERO, page }
+    pub fn new(button: RowButton) -> Self {
+        Self { rows: Vec::new(), current: None, playing: false, empty: "", width: Pixels::ZERO, button }
     }
+}
+
+/// A table over `tracks`, with nothing but rows to select.
+pub fn table(tracks: Tracks, window: &mut Window, cx: &mut App) -> Entity<TableState<Tracks>> {
+    cx.new(|cx| TableState::new(tracks, window, cx).col_selectable(false).col_movable(false).sortable(false))
+}
+
+pub fn view(table: &Entity<TableState<Tracks>>) -> impl IntoElement {
+    DataTable::new(table).with_size(Size::Size(px(48.))).bordered(false)
+}
+
+/// Sizes the columns for a window of which `beside` is taken by what stands left of the table.
+pub fn fit_columns(table: &Entity<TableState<Tracks>>, beside: Pixels, window: &Window, cx: &mut App) {
+    let width = window.viewport_size().width - beside;
+    table.update(cx, |table, cx| {
+        if table.delegate().width != width {
+            table.delegate_mut().width = width;
+            table.refresh(cx);
+        }
+    });
 }
 
 impl TableDelegate for Tracks {
@@ -78,16 +124,16 @@ impl TableDelegate for Tracks {
     }
 
     fn column(&self, col_ix: usize, _: &App) -> Column {
-        // Number, time and the queue button are fixed; title and album split what is left,
+        // Number, time and the button are fixed; title and album split what is left,
         // leaving room for the scrollbar.
-        let (index, time, add) = (px(56.), px(80.), px(52.));
-        let rest = (self.width - index - time - add - px(16.)).max(px(300.));
+        let (index, time, button) = (px(56.), px(80.), px(52.));
+        let rest = (self.width - index - time - button - px(16.)).max(px(300.));
         match col_ix {
             0 => Column::new("index", "#").width(index).movable(false),
             1 => Column::new("title", "Title").width(rest * 0.6).movable(false),
             2 => Column::new("album", "Album").width(rest * 0.4).movable(false),
             3 => Column::new("time", "Time").width(time).movable(false).text_right(),
-            _ => Column::new("add", "").width(add).movable(false),
+            _ => Column::new("button", "").width(button).movable(false),
         }
     }
 
@@ -99,8 +145,11 @@ impl TableDelegate for Tracks {
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
         let Some(track) = self.rows.get(row_ix) else { return div().into_any_element() };
-        // Another copy of the playing song counts: the list may show a different one.
-        let current = self.current.as_ref().is_some_and(|playing| same_song(playing, track));
+        let current = match &self.current {
+            Some(Current::Song(playing)) => same_song(playing, track),
+            Some(Current::Row(row)) => *row == row_ix,
+            None => false,
+        };
         let muted = cx.theme().muted_foreground;
         let accent = cx.theme().link;
         match col_ix {
@@ -136,15 +185,15 @@ impl TableDelegate for Tracks {
                 .into_any_element(),
             3 => div().w_full().text_right().text_color(muted).child(format_time(track.duration_ms)).into_any_element(),
             _ => {
-                let (id, page) = (track.id, self.page.clone());
-                Button::new(("enqueue", id))
+                let act = self.button.act.clone();
+                Button::new(("row-button", row_ix))
                     .ghost()
-                    .icon(IconName::ListPlus)
-                    .tooltip("Add to queue")
+                    .icon(self.button.icon)
+                    .tooltip(self.button.tooltip)
                     .on_click(move |_, _, cx| {
                         // The row underneath must not take this as a click too.
                         cx.stop_propagation();
-                        let _ = page.update(cx, |page, cx| page.enqueue(id, cx));
+                        act(row_ix, cx);
                     })
                     .into_any_element()
             }
@@ -152,7 +201,6 @@ impl TableDelegate for Tracks {
     }
 
     fn render_empty(&mut self, _: &mut Window, cx: &mut Context<TableState<Self>>) -> impl IntoElement {
-        let message = self.page.read_with(cx, |page, _| page.empty_message()).unwrap_or_default();
-        h_flex().size_full().justify_center().text_color(cx.theme().muted_foreground).child(message)
+        h_flex().size_full().justify_center().text_color(cx.theme().muted_foreground).child(self.empty)
     }
 }

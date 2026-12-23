@@ -8,9 +8,15 @@ use gpui_kit::*;
 use omamusic_protocol::{Command, PlaybackState, PlayerState};
 
 use crate::daemon::{self, Update};
-use crate::library::{self, LibraryPage};
+use crate::library::LibraryPage;
+use crate::queue::QueuePage;
 
-actions!(omamusic, [Toggle, Previous, Next, SeekBack, SeekForward, PlaySelected, Search]);
+actions!(omamusic, [Toggle, Previous, Next, SeekBack, SeekForward, PlaySelected, RemoveSelected, Search]);
+
+/// Opens the page at this place in the sidebar.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = omamusic, no_json)]
+struct OpenPage(usize);
 
 const CONTEXT: &str = "Shell";
 const SEEK_STEP_MS: u64 = 5_000;
@@ -30,8 +36,16 @@ pub fn bind_keys(cx: &mut App) {
             KeyBinding::new("/", Search, Some(context)),
         ]);
     }
-    cx.bind_keys([KeyBinding::new("ctrl-f", Search, Some(CONTEXT))]);
+    cx.bind_keys([
+        KeyBinding::new("ctrl-f", Search, Some(CONTEXT)),
+        KeyBinding::new("delete", RemoveSelected, Some("DataTable")),
+    ]);
+    let pages = ["ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7"];
+    cx.bind_keys(pages.into_iter().enumerate().map(|(at, keys)| KeyBinding::new(keys, OpenPage(at), Some(CONTEXT))));
 }
+
+/// Something a page wants the daemon to do.
+pub struct Request(pub Command);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
@@ -61,6 +75,7 @@ pub struct Shell {
     library_rev: Option<u64>,
     page: Page,
     library: Entity<LibraryPage>,
+    queue: Entity<QueuePage>,
     pub(crate) seek: Entity<SliderState>,
     pub(crate) volume: Entity<SliderState>,
     /// The seek thumb follows the pointer, not the audio, while it is held.
@@ -73,13 +88,13 @@ pub struct Shell {
 impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let library = cx.new(|cx| LibraryPage::new(SIDEBAR, window, cx));
+        let queue = cx.new(|cx| QueuePage::new(SIDEBAR, window, cx));
         let seek = cx.new(|_| SliderState::new().min(0.).max(1.));
         let volume = cx.new(|_| SliderState::new().min(0.).max(100.));
 
         let subscriptions = vec![
-            cx.subscribe(&library, |this: &mut Self, _, library::Send(command), cx| {
-                this.send(command.clone(), cx);
-            }),
+            cx.subscribe(&library, |this: &mut Self, _, Request(command), cx| this.send(command.clone(), cx)),
+            cx.subscribe(&queue, |this: &mut Self, _, Request(command), cx| this.send(command.clone(), cx)),
             cx.subscribe(&seek, |this: &mut Self, _, event, cx| match event {
                 SliderEvent::Change(_) => {
                     this.dragging = true;
@@ -115,6 +130,7 @@ impl Shell {
             library_rev: None,
             page: Page::Library,
             library,
+            queue,
             seek,
             volume,
             dragging: false,
@@ -132,6 +148,7 @@ impl Shell {
                 self.connected = false;
                 self.library_rev = None;
                 self.state = PlayerState::default();
+                self.queue.update(cx, |queue, cx| queue.show(&self.state, cx));
             }
             Update::State(mut state) => {
                 if state.queue.is_empty() && state.queue_rev == self.state.queue_rev {
@@ -158,6 +175,7 @@ impl Shell {
                 }
                 self.connected = true;
                 self.state = *state;
+                self.queue.update(cx, |queue, cx| queue.show(&self.state, cx));
             }
         }
         cx.notify();
@@ -211,6 +229,7 @@ impl Shell {
         self.page = page;
         match page {
             Page::Library => self.library.update(cx, |library, cx| library.focus_table(window, cx)),
+            Page::Queue => self.queue.update(cx, |queue, cx| queue.focus_table(window, cx)),
             // Keeps the player's keys working on a page with nothing to focus.
             _ => self.focus.focus(window, cx),
         }
@@ -223,9 +242,11 @@ impl Shell {
     }
 
     fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let accent = cx.theme().link;
         let items = PAGES.map(|(page, label, icon)| {
+            let icon = Icon::new(icon);
             SidebarMenuItem::new(label)
-                .icon(Icon::new(icon))
+                .icon(if self.page == page { icon.text_color(accent) } else { icon })
                 .active(self.page == page)
                 .on_click(cx.listener(move |this, _, window, cx| this.open(page, window, cx)))
         });
@@ -248,6 +269,7 @@ impl Render for Shell {
 
         let page = match self.page {
             Page::Library => self.library.clone().into_any_element(),
+            Page::Queue => self.queue.clone().into_any_element(),
             _ => h_flex()
                 .size_full()
                 .justify_center()
@@ -268,9 +290,15 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &SeekBack, _, cx| this.seek_by(false, cx)))
             .on_action(cx.listener(|this, _: &SeekForward, _, cx| this.seek_by(true, cx)))
             .on_action(cx.listener(|this, _: &Search, window, cx| this.search(window, cx)))
-            .on_action(cx.listener(|this, _: &PlaySelected, _, cx| {
-                if this.page == Page::Library {
-                    this.library.update(cx, |library, cx| library.play_selected(cx));
+            .on_action(cx.listener(|this, &OpenPage(at): &OpenPage, window, cx| this.open(PAGES[at].0, window, cx)))
+            .on_action(cx.listener(|this, _: &PlaySelected, _, cx| match this.page {
+                Page::Library => this.library.update(cx, |library, cx| library.play_selected(cx)),
+                Page::Queue => this.queue.update(cx, |queue, cx| queue.play_selected(cx)),
+                _ => {}
+            }))
+            .on_action(cx.listener(|this, _: &RemoveSelected, _, cx| {
+                if this.page == Page::Queue {
+                    this.queue.update(cx, |queue, cx| queue.remove_selected(cx));
                 }
             }))
             .children(

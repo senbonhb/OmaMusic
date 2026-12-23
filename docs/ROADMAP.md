@@ -10,7 +10,7 @@ socket protocol and the Omarchy dropdown stay.
    bar. Then go or no-go.
 3. **Portability:** audio, media keys, tray, local socket and file paths on each system.
 4. **Rebuild:** page by page, each design agreed before it is built. In progress: the main window
-   and Library page are built.
+   and the Library and Queue pages are built.
 5. **Ship:** packages, betas, manual testing, merge to `main`, tag `v3.0.0`.
 
 ## Linux first

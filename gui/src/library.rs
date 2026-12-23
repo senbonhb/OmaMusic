@@ -1,19 +1,19 @@
 //! The Library page: every song once, with search, a kind filter and play buttons.
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::table::{DataTable, TableEvent, TableState};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, h_flex, v_flex};
+use gpui_kit::component::table::{TableEvent, TableState};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 use gpui_kit::*;
 use omamusic_protocol::{Command, Track};
 
+use crate::shell::Request;
 use crate::songs::unique_songs;
-use crate::tracks::Tracks;
-
-/// Something the page wants the daemon to do.
-pub struct Send(pub Command);
+use crate::tracks::{self, Current, RowButton, Tracks, summary};
 
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Kind {
@@ -31,20 +31,23 @@ pub struct LibraryPage {
     kind: Kind,
     search: Entity<InputState>,
     table: Entity<TableState<Tracks>>,
-    /// Width taken by what stands left of the page.
-    beside: Pixels,
     _subscriptions: Vec<Subscription>,
 }
 
-impl EventEmitter<Send> for LibraryPage {}
+impl EventEmitter<Request> for LibraryPage {}
 
 impl LibraryPage {
     pub fn new(beside: Pixels, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search  /"));
         let page = cx.entity().downgrade();
-        let table = cx.new(|cx| {
-            TableState::new(Tracks::new(page), window, cx).col_selectable(false).col_movable(false).sortable(false)
-        });
+        let button = RowButton {
+            icon: IconName::ListPlus,
+            tooltip: "Add to queue",
+            act: Rc::new(move |row, cx| {
+                let _ = page.update(cx, |this: &mut Self, cx| this.enqueue(row, cx));
+            }),
+        };
+        let table = tracks::table(Tracks::new(button), window, cx);
         let subscriptions = vec![
             cx.subscribe_in(&search, window, |this: &mut Self, _, event, _, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -56,21 +59,12 @@ impl LibraryPage {
                     this.play_from(*row, cx);
                 }
             }),
-            cx.observe_window_bounds(window, |this: &mut Self, window, cx| this.fit_columns(window, cx)),
+            cx.observe_window_bounds(window, move |this: &mut Self, window, cx| {
+                tracks::fit_columns(&this.table, beside, window, cx)
+            }),
         ];
-        let mut this = Self { all: Vec::new(), kind: Kind::All, search, table, beside, _subscriptions: subscriptions };
-        this.fit_columns(window, cx);
-        this
-    }
-
-    fn fit_columns(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let width = window.viewport_size().width - self.beside;
-        self.table.update(cx, |table, cx| {
-            if table.delegate().width != width {
-                table.delegate_mut().width = width;
-                table.refresh(cx);
-            }
-        });
+        tracks::fit_columns(&table, beside, window, cx);
+        Self { all: Vec::new(), kind: Kind::All, search, table, _subscriptions: subscriptions }
     }
 
     pub fn set_library(&mut self, tracks: Vec<Track>, cx: &mut Context<Self>) {
@@ -79,10 +73,11 @@ impl LibraryPage {
     }
 
     pub fn set_current(&mut self, current: Option<&Track>, playing: bool, cx: &mut Context<Self>) {
+        let current = current.map(|track| Current::Song(Box::new(track.clone())));
         self.table.update(cx, |table, cx| {
             let rows = table.delegate_mut();
-            if rows.current.as_ref() != current || rows.playing != playing {
-                rows.current = current.cloned();
+            if rows.current != current || rows.playing != playing {
+                rows.current = current;
                 rows.playing = playing;
                 cx.notify();
             }
@@ -107,8 +102,10 @@ impl LibraryPage {
                         .any(|text| text.to_lowercase().contains(&needle)))
         };
         let songs = unique_songs(self.all.iter().filter(matches));
+        let empty = self.empty_message();
         self.table.update(cx, |table, cx| {
             table.delegate_mut().rows = songs;
+            table.delegate_mut().empty = empty;
             if restart {
                 // The selected row would now be some other song.
                 table.clear_selection(cx);
@@ -119,7 +116,7 @@ impl LibraryPage {
         cx.notify();
     }
 
-    pub fn empty_message(&self) -> &'static str {
+    fn empty_message(&self) -> &'static str {
         if self.all.is_empty() {
             return "No music yet. Add a music folder in the current app.";
         }
@@ -136,7 +133,7 @@ impl LibraryPage {
 
     fn play_from(&mut self, start: usize, cx: &mut Context<Self>) {
         let ids = self.ids(cx);
-        cx.emit(Send(Command::PlayTracks { ids, start }));
+        cx.emit(Request(Command::PlayTracks { ids, start }));
     }
 
     pub fn play_selected(&mut self, cx: &mut Context<Self>) {
@@ -145,8 +142,11 @@ impl LibraryPage {
         }
     }
 
-    pub fn enqueue(&mut self, id: u64, cx: &mut Context<Self>) {
-        cx.emit(Send(Command::EnqueueTracks { ids: vec![id] }));
+    fn enqueue(&mut self, row: usize, cx: &mut Context<Self>) {
+        if let Some(track) = self.table.read(cx).delegate().rows.get(row) {
+            let ids = vec![track.id];
+            cx.emit(Request(Command::EnqueueTracks { ids }));
+        }
     }
 
     pub fn focus_table(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -167,7 +167,7 @@ impl LibraryPage {
 impl Render for LibraryPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rows = &self.table.read(cx).delegate().rows;
-        let (count, minutes) = (rows.len(), (rows.iter().filter_map(|t| t.duration_ms).sum::<u64>() + 30_000) / 60_000);
+        let (count, total) = (rows.len(), summary(rows));
         let selected = KINDS.iter().position(|(kind, _)| *kind == self.kind).unwrap_or(0);
 
         let header = h_flex()
@@ -220,19 +220,17 @@ impl Render for LibraryPage {
                     .on_click(cx.listener(|this, _, _, cx| {
                         let mut ids = this.ids(cx);
                         fastrand::shuffle(&mut ids);
-                        cx.emit(Send(Command::PlayTracks { ids, start: 0 }));
+                        cx.emit(Request(Command::PlayTracks { ids, start: 0 }));
                     })),
             )
             .child(div().flex_1())
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(format!("{count} {}, {minutes} min", if count == 1 { "song" } else { "songs" })),
-            );
+            .child(div().text_sm().text_color(cx.theme().muted_foreground).child(total));
 
-        v_flex().size_full().min_w_0().child(header).child(toolbar).child(
-            div().flex_1().min_h_0().child(DataTable::new(&self.table).with_size(Size::Size(px(48.))).bordered(false)),
-        )
+        v_flex()
+            .size_full()
+            .min_w_0()
+            .child(header)
+            .child(toolbar)
+            .child(div().flex_1().min_h_0().child(tracks::view(&self.table)))
     }
 }

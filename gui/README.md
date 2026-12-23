@@ -13,9 +13,9 @@ cargo run --release                                              # terminal 2
 A debug build (`cargo run` alone) starts the service itself, but scans large libraries slowly.
 It reads your real library. Closing the window leaves the music playing.
 
-Try: double click and Enter on a row, the add to queue button, search (`/` or Ctrl+F, Esc
+Try: Ctrl+1 to Ctrl+7 for the sidebar pages, double click and Enter on a row, Delete in the queue, the add to queue button, search (`/` or Ctrl+F, Esc
 clears), All, Video and FLAC, Play and Shuffle, Space, the arrow keys, the seek and volume
 sliders, Bit-perfect, and resizing the window.
 
-Built: the sidebar, the Library page and the player bar. Not yet: albums, artists, playlists,
-queue, Discover, folders, Now Playing, lyrics and imports.
+Built: the sidebar, the Library and Queue pages and the player bar. Not yet: albums, artists,
+playlists, Discover, folders, Now Playing, lyrics and imports.

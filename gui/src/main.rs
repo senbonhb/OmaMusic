@@ -5,11 +5,12 @@ extern crate gpui_kit as gpui;
 mod daemon;
 mod library;
 mod player_bar;
+mod queue;
 mod shell;
 mod songs;
+mod theme;
 mod tracks;
 
-use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
 
 fn main() {
@@ -22,7 +23,7 @@ fn main() {
     }
     application().with_assets(gpui_kit::assets::AllAssets).run(|cx| {
         gpui_kit::init(cx);
-        Theme::change(ThemeMode::Dark, None, cx);
+        theme::apply(cx);
         shell::bind_keys(cx);
         // Closing the window ends this program; the daemon goes on playing.
         cx.on_window_closed(|cx, _| {
