@@ -1,11 +1,15 @@
 //! What the daemon says, kept in one place for every page, and the way to talk back.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_kit::*;
 use omamusic_protocol::{Command, Library, PlayerState, Response};
 
 use crate::daemon::{self, Update};
+
+/// The library is read at most this often: a scan changes it many times a second.
+const RELOAD_WAIT: Duration = Duration::from_secs(1);
 
 pub enum Changed {
     /// The player's state, including downloads and imports.
@@ -24,6 +28,15 @@ pub struct Store {
     /// The daemon's playback problem the listener has dismissed.
     dismissed: Option<String>,
     library_rev: Option<u64>,
+    /// The library is being read, and has changed again since.
+    loading: bool,
+    stale: bool,
+    /// Playlist edits not yet answered, and a count that moves with each one.
+    editing: usize,
+    edits: u64,
+    /// The newest volume still to be sent, while an older one is on its way.
+    volume: Option<f32>,
+    volume_busy: bool,
 }
 
 impl EventEmitter<Changed> for Store {}
@@ -75,18 +88,39 @@ impl Store {
     }
 
     fn load_library(&mut self, cx: &mut Context<Self>) {
+        if self.loading {
+            self.stale = true;
+            return;
+        }
+        (self.loading, self.stale) = (true, false);
+        let edits = self.edits;
         let reply = self.ask(Command::Library, cx);
         cx.spawn(async move |this, cx| {
             let reply = reply.await;
             let _ = this.update(cx, |this, cx| match reply {
                 Ok(response) => {
-                    if let Some(library) = response.library {
+                    let Some(library) = response.library else { return };
+                    // One read while a playlist was being edited would undo the edit on screen.
+                    if this.editing == 0 && this.edits == edits {
                         this.library = Arc::new(library);
                         cx.emit(Changed::Library);
                         cx.notify();
+                    } else {
+                        this.stale = true;
                     }
                 }
-                Err(problem) => this.report(problem, cx),
+                Err(problem) => {
+                    // Forgotten, so the next word from the daemon asks again.
+                    this.library_rev = None;
+                    this.report(problem, cx);
+                }
+            });
+            cx.background_executor().timer(RELOAD_WAIT).await;
+            let _ = this.update(cx, |this, cx| {
+                this.loading = false;
+                if this.stale {
+                    this.load_library(cx);
+                }
             });
         })
         .detach();
@@ -97,15 +131,64 @@ impl Store {
         cx.background_executor().spawn(async move { daemon::request(&command) })
     }
 
+    /// Shows a playlist edit at once. Each edit sends the whole list, so the next one has to
+    /// start from this one and not from what the daemon last sent.
+    fn apply_edit(&mut self, command: &Command, cx: &mut Context<Self>) -> bool {
+        match command {
+            Command::SetPlaylist { id, track_ids } => {
+                let lists = &mut Arc::make_mut(&mut self.library).playlists;
+                if let Some(list) = lists.iter_mut().find(|list| list.id == *id) {
+                    list.track_ids.clone_from(track_ids);
+                }
+            }
+            Command::DeletePlaylist { id } => {
+                Arc::make_mut(&mut self.library).playlists.retain(|list| list.id != *id);
+            }
+            _ => return false,
+        }
+        cx.emit(Changed::Library);
+        cx.notify();
+        true
+    }
+
     pub fn send(&mut self, command: Command, cx: &mut Context<Self>) {
-        let reply = self.ask(command, cx);
+        if let Command::SetVolume { volume } = command {
+            self.volume = Some(volume);
+            return self.send_volume(cx);
+        }
+        let edit = self.apply_edit(&command, cx);
+        self.editing += usize::from(edit);
+        let reply = cx.background_executor().spawn(async move { daemon::tell(&command) });
         cx.spawn(async move |this, cx| {
-            let notice = match reply.await {
-                Ok(response) => response.message,
-                Err(problem) => Some(problem),
-            };
+            let notice = reply.await.unwrap_or_else(Some);
             let _ = this.update(cx, |this, cx| {
+                if edit {
+                    this.editing -= 1;
+                    this.edits += 1;
+                    // Whether it was taken or refused, show what the daemon now holds.
+                    this.load_library(cx);
+                }
                 this.notice = notice;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// One volume change at a time: a drag makes them faster than they can be answered.
+    fn send_volume(&mut self, cx: &mut Context<Self>) {
+        if self.volume_busy {
+            return;
+        }
+        let Some(volume) = self.volume.take() else { return };
+        self.volume_busy = true;
+        let reply = cx.background_executor().spawn(async move { daemon::tell(&Command::SetVolume { volume }) });
+        cx.spawn(async move |this, cx| {
+            let notice = reply.await.unwrap_or_else(Some);
+            let _ = this.update(cx, |this, cx| {
+                this.volume_busy = false;
+                this.notice = notice;
+                this.send_volume(cx);
                 cx.notify();
             });
         })

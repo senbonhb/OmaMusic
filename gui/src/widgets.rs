@@ -1,6 +1,5 @@
 //! Small pieces that more than one page shows.
 
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -11,6 +10,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use omamusic_protocol::{Command, Track};
 
+use crate::art;
 use crate::store::{self, Store};
 use crate::theme;
 use crate::track_list::TrackList;
@@ -58,7 +58,7 @@ pub fn cover(track: Option<&Track>, side: Pixels, round: bool, cx: &App) -> AnyE
             .into_any_element()
     };
     match track.and_then(|track| track.art_path.as_ref()) {
-        Some(path) => img(PathBuf::from(path))
+        Some(path) => img(art::thumbnail(path.clone(), side))
             .size(side)
             .flex_none()
             .rounded(radius)

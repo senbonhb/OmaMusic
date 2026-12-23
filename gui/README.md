@@ -1,7 +1,7 @@
 # The 3.0 window (gpui-kit)
 
 The rebuild from [the roadmap](../docs/ROADMAP.md), page by page. It is checked by CI but not yet
-released. Needs Rust 1.100+ and a working Vulkan driver.
+released. Needs Rust 1.100+ and a working Vulkan driver (without one it says so and exits).
 
 Quit an installed OmaMusic first (tray menu or bar dropdown), then from this folder:
 
@@ -35,6 +35,8 @@ run it again to get the window back, and use the tray's Quit to end it.
 - Playlists have their own page instead of a place in the sidebar.
 - The queue is a page, not a panel.
 - A video opens in the system's player, with the song paused. There is no theater mode.
+- A closed window comes back on the same page, but without the search, an opened album or
+  playlist, or the scroll position.
 - The tray and the Omarchy bar still open the released app, not this trial.
 
 ## Look and motion

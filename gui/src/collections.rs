@@ -46,6 +46,8 @@ pub struct CollectionPage {
     open: Option<String>,
     /// Counts moves between the grid and an entry, to start each one's motion.
     turn: usize,
+    /// The library has changed since the entries were built.
+    stale: bool,
     list: Entity<TrackList>,
     /// Keeps the grid where it was while one entry is open.
     scroll: UniformListScrollHandle,
@@ -69,7 +71,8 @@ impl CollectionPage {
         let subscriptions = vec![
             cx.subscribe(store, |this: &mut Self, _, event, cx| {
                 if matches!(event, Changed::Library) {
-                    this.refresh(false, cx);
+                    this.stale = true;
+                    cx.notify();
                 }
             }),
             cx.subscribe_in(&filters, window, |this: &mut Self, _, event, window, cx| match event {
@@ -91,6 +94,7 @@ impl CollectionPage {
             entries: Vec::new(),
             open: None,
             turn: 0,
+            stale: true,
             list,
             scroll: UniformListScrollHandle::new(),
             beside,
@@ -109,6 +113,7 @@ impl CollectionPage {
 
     /// Builds the entries again from the library.
     fn refresh(&mut self, restart: bool, cx: &mut Context<Self>) {
+        self.stale = false;
         let library = self.store.read(cx).library.clone();
         let filters = self.filters.read(cx);
         let needle = filters.needle(cx);
@@ -211,6 +216,14 @@ impl CollectionPage {
         }
         self.name.update(cx, |input, cx| input.set_value("", window, cx));
         store::send(&self.store, Command::CreatePlaylist { name }, cx);
+    }
+
+    /// Leaves an open entry, for the search field over the grid.
+    pub fn show_grid(&mut self, cx: &mut Context<Self>) {
+        if self.open.take().is_some() {
+            self.turn += 1;
+            cx.notify();
+        }
     }
 
     pub fn search_handle(&self, cx: &App) -> Option<FocusHandle> {
@@ -344,6 +357,9 @@ impl Focusable for CollectionPage {
 
 impl Render for CollectionPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.stale {
+            self.refresh(false, cx);
+        }
         let body = match self.chosen() {
             Some(entry) => self.detail(entry, cx),
             None => v_flex()

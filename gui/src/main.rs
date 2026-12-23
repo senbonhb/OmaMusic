@@ -2,6 +2,7 @@
 
 extern crate gpui_kit as gpui;
 
+mod art;
 mod backdrop;
 mod collections;
 mod daemon;
@@ -67,11 +68,20 @@ fn open_window(store: &Entity<store::Store>, cx: &mut App) {
         ..Default::default()
     };
     let store = store.clone();
-    gpui_kit::open_window(options, cx, move |window, cx| {
+    let window = gpui_kit::open_window(options, cx, move |window, cx| {
         let shell = cx.new(|cx| shell::Shell::new(&store, window, cx));
         // The pages are new: tell them what is already known.
         store.update(cx, |store, cx| store.announce(cx));
         shell
+    });
+    // Without a window there is nothing to close, and staying would make every later launch
+    // hand over to a program that shows nothing.
+    cx.spawn(async move |cx| {
+        if let Err(e) = window.await {
+            eprintln!("OmaMusic could not open its window: {e:#}\nIt needs a working Vulkan driver.");
+            cx.update(|cx| cx.quit());
+            std::process::exit(1);
+        }
     })
-    .detach_and_log_err(cx);
+    .detach();
 }

@@ -37,6 +37,23 @@ pub fn request(command: &Command) -> Result<Response, String> {
     serde_json::from_str(&reply).map_err(|e| format!("bad reply from the audio daemon: {e}"))
 }
 
+/// The part of a reply a command's sender reads. The rest carries the whole queue, which there
+/// is no use in building.
+#[derive(serde::Deserialize)]
+struct Outcome {
+    message: Option<String>,
+}
+
+/// Sends a command and returns what the daemon had to say about it. Blocks, like `request`.
+pub fn tell(command: &Command) -> Result<Option<String>, String> {
+    let mut stream = connect()?;
+    send(&mut stream, command)?;
+    let mut reply = String::new();
+    BufReader::new(stream).read_line(&mut reply).map_err(|e| e.to_string())?;
+    let outcome: Outcome = serde_json::from_str(&reply).map_err(|e| format!("bad reply from the audio daemon: {e}"))?;
+    Ok(outcome.message)
+}
+
 /// Detached, so it outlives the window.
 fn spawn_daemon() {
     let exe = std::env::current_exe().ok();

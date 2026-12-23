@@ -5187,12 +5187,14 @@ dependencies = [
 name = "omamusic-gui"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
  "async-channel",
  "fastrand",
  "gpui-kit",
  "image",
  "omamusic-protocol",
  "omamusicd",
+ "serde",
  "serde_json",
 ]
 

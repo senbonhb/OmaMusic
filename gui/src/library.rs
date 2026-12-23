@@ -13,6 +13,8 @@ pub struct LibraryPage {
     store: Entity<Store>,
     filters: Entity<Filters>,
     list: Entity<TrackList>,
+    /// The library has changed since the list was filled.
+    stale: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -23,7 +25,8 @@ impl LibraryPage {
         let subscriptions = vec![
             cx.subscribe(store, |this: &mut Self, _, event, cx| {
                 if matches!(event, Changed::Library) {
-                    this.show(false, cx);
+                    this.stale = true;
+                    cx.notify();
                 }
             }),
             cx.subscribe_in(&filters, window, |this: &mut Self, _, event, window, cx| match event {
@@ -31,11 +34,12 @@ impl LibraryPage {
                 FilterEvent::Left => this.list.focus_handle(cx).focus(window, cx),
             }),
         ];
-        Self { store: store.clone(), filters, list, _subscriptions: subscriptions }
+        Self { store: store.clone(), filters, list, stale: true, _subscriptions: subscriptions }
     }
 
     /// Fills the list from the library. A new search or kind starts again at the top.
     fn show(&mut self, restart: bool, cx: &mut Context<Self>) {
+        self.stale = false;
         let library = self.store.read(cx).library.clone();
         let filters = self.filters.read(cx);
         let needle = filters.needle(cx);
@@ -64,6 +68,9 @@ impl Focusable for LibraryPage {
 
 impl Render for LibraryPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.stale {
+            self.show(false, cx);
+        }
         let total = summary(self.list.read(cx).tracks(cx));
         let toolbar = h_flex()
             .flex_none()

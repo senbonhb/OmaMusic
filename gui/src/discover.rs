@@ -42,6 +42,7 @@ pub struct DiscoverPage {
     /// In the list, the folders showing their files.
     expanded: HashSet<u64>,
     scroll: UniformListScrollHandle,
+    opened_scroll: UniformListScrollHandle,
     beside: Pixels,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
@@ -142,6 +143,7 @@ impl DiscoverPage {
             opened: None,
             expanded: HashSet::new(),
             scroll: UniformListScrollHandle::new(),
+            opened_scroll: UniformListScrollHandle::new(),
             beside,
             focus: cx.focus_handle(),
             _subscriptions: subscriptions,
@@ -263,12 +265,12 @@ impl DiscoverPage {
     }
 
     /// Folders and files as rows of one height, so that only those in sight are drawn.
-    fn rows(&self, lines: Vec<Line>, cx: &mut Context<Self>) -> AnyElement {
+    fn rows(&self, lines: Vec<Line>, scroll: &UniformListScrollHandle, cx: &mut Context<Self>) -> AnyElement {
         let length = lines.len();
         let draw = cx.processor(move |this: &mut Self, range: Range<usize>, _, cx| {
             range.filter_map(|at| lines.get(at)).map(|&line| this.line(line, cx)).collect::<Vec<_>>()
         });
-        uniform_list("results", length, draw).track_scroll(&self.scroll).size_full().into_any_element()
+        uniform_list("results", length, draw).track_scroll(scroll).size_full().into_any_element()
     }
 
     fn tiles(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -287,7 +289,8 @@ impl DiscoverPage {
                             grid::card(("tile", key), picture, side, title, line, cx).on_click(cx.listener(
                                 move |this, _, _, cx| {
                                     this.opened = Some(key);
-                                    this.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                                    // Its own scroll, so the grid keeps its place.
+                                    this.opened_scroll.scroll_to_item(0, ScrollStrategy::Top);
                                     cx.notify();
                                 },
                             ))
@@ -352,7 +355,11 @@ impl DiscoverPage {
                                 .label(label),
                         );
                 let lines = (0..folder.files.len()).map(|file| Line { folder: at, file: Some(file) }).collect();
-                v_flex().size_full().child(title).child(div().flex_1().min_h_0().child(self.rows(lines, cx)))
+                v_flex().size_full().child(title).child(div().flex_1().min_h_0().child(self.rows(
+                    lines,
+                    &self.opened_scroll,
+                    cx,
+                )))
             }
             None if self.grid => v_flex().size_full().child(div().size_full().child(self.tiles(window, cx))),
             None => {
@@ -363,11 +370,12 @@ impl DiscoverPage {
                         lines.extend((0..folder.files.len()).map(|file| Line { folder: at, file: Some(file) }));
                     }
                 }
-                v_flex().size_full().child(div().size_full().child(self.rows(lines, cx)))
+                v_flex().size_full().child(div().size_full().child(self.rows(lines, &self.scroll, cx)))
             }
         };
         // Opening a folder, and coming back, each rise into place.
-        let body = motion::page(("found", opened.map_or(0, |at| at + 1)), body);
+        // Named by the folder, not its place: results are re-sorted as they arrive.
+        let body = motion::page(("found", opened.and(self.opened).unwrap_or(0)), body);
         column.child(bar).child(div().flex_1().min_h_0().child(body))
     }
 

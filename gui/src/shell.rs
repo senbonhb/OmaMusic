@@ -240,6 +240,10 @@ impl Shell {
         let duration = track.and_then(|track| track.duration_ms).unwrap_or(0);
         let now = (state.position_ms, track.map(|track| track.path.clone()));
         let volume = (state.volume * 100.).round();
+        // A disabled slider never hears the pointer come up.
+        if state.state == PlaybackState::Stopped {
+            self.dragging = false;
+        }
         if now != self.sought && !self.dragging {
             let position = now.0 as f32 / 1000.;
             self.sought = now;
@@ -275,6 +279,21 @@ impl Shell {
         self.close_now_playing(cx);
         self.take_focus(window, cx);
         cx.notify();
+    }
+
+    /// Whether the focused thing is a page or the window, not a control that Space would press.
+    fn space_is_free(&self, window: &Window, cx: &App) -> bool {
+        let Some(focused) = window.focused(cx) else { return true };
+        let page = match self.page {
+            Page::Library => self.library.focus_handle(cx),
+            Page::Albums => self.albums.focus_handle(cx),
+            Page::Artists => self.artists.focus_handle(cx),
+            Page::Playlists => self.playlists.focus_handle(cx),
+            Page::Queue => self.queue.focus_handle(cx),
+            Page::Discover => self.discover.focus_handle(cx),
+            Page::Folders => self.folders.focus_handle(cx),
+        };
+        focused == self.focus || focused == page || focused == self.now_playing.focus_handle(cx)
     }
 
     /// Gives the keyboard to whatever is in front.
@@ -339,6 +358,11 @@ impl Shell {
     /// Goes to the search field of this page, or of the Library where there is none.
     fn search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open(self.page, window, cx);
+        match self.page {
+            Page::Albums => self.albums.update(cx, |page, cx| page.show_grid(cx)),
+            Page::Artists => self.artists.update(cx, |page, cx| page.show_grid(cx)),
+            _ => {}
+        }
         let here = match self.page {
             Page::Library => self.library.read(cx).search_handle(cx),
             Page::Albums => self.albums.read(cx).search_handle(cx),
@@ -471,7 +495,13 @@ impl Render for Shell {
             .text_color(cx.theme().foreground)
             .key_context(CONTEXT)
             .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &Toggle, _, cx| this.send(Command::Toggle, cx)))
+            .on_action(cx.listener(|this, _: &Toggle, window, cx| {
+                if this.space_is_free(window, cx) {
+                    this.send(Command::Toggle, cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
             .on_action(cx.listener(|this, _: &Previous, _, cx| this.send(Command::Prev, cx)))
             .on_action(cx.listener(|this, _: &Next, _, cx| this.send(Command::Next, cx)))
             .on_action(cx.listener(|this, _: &SeekBack, _, cx| this.seek_by(false, cx)))

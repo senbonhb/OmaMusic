@@ -63,6 +63,36 @@ impl Tracks {
         if self.kind == Rows::Queue { px(52.) } else { px(116.) }
     }
 
+    /// The number, which gives way to a play button under the pointer.
+    fn number(&self, row: usize, current: bool, mark: AnyElement) -> AnyElement {
+        let store = self.store.clone();
+        let command = match self.kind {
+            _ if current => Command::Toggle,
+            Rows::Queue => Command::Jump { index: row },
+            _ => Command::PlayTracks { ids: self.rows.iter().map(|track| track.id).collect(), start: row },
+        };
+        let icon = if current && self.playing { IconName::Pause } else { IconName::Play };
+        let button = Button::new(("play-row", row)).ghost().small().icon(icon).tab_stop(false);
+        div()
+            .group("number")
+            .relative()
+            .w_full()
+            .child(div().group_hover("number", |style| style.opacity(0.)).child(mark))
+            .child(
+                div()
+                    .absolute()
+                    .top(px(-4.))
+                    .left(px(-6.))
+                    .opacity(0.)
+                    .group_hover("number", |style| style.opacity(1.))
+                    .child(button.on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        store::send(&store, command.clone(), cx);
+                    })),
+            )
+            .into_any_element()
+    }
+
     fn buttons(&self, row: usize, track: &Track) -> AnyElement {
         let store = self.store.clone();
         let button = |id: &'static str, icon: IconName, tooltip: &'static str, command: Command| {
@@ -187,17 +217,21 @@ impl TableDelegate for Tracks {
         let accent = cx.theme().link;
         let album = self.width >= ALBUM_FROM;
         match (col_ix, album) {
-            (0, _) if current => Icon::new(if self.playing { IconName::Volume2 } else { IconName::Pause })
-                .text_color(accent)
-                .into_any_element(),
             (0, _) => {
-                let number = track.track_no.filter(|no| self.kind == Rows::Album && *no > 0);
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .font_features(theme::figures())
-                    .child(number.map_or(row_ix + 1, |no| no as usize).to_string())
-                    .into_any_element()
+                let mark = if current {
+                    Icon::new(if self.playing { IconName::Volume2 } else { IconName::Pause })
+                        .text_color(accent)
+                        .into_any_element()
+                } else {
+                    let number = track.track_no.filter(|no| self.kind == Rows::Album && *no > 0);
+                    div()
+                        .text_sm()
+                        .text_color(muted)
+                        .font_features(theme::figures())
+                        .child(number.map_or(row_ix + 1, |no| no as usize).to_string())
+                        .into_any_element()
+                };
+                self.number(row_ix, current, mark)
             }
             (1, _) => h_flex()
                 .gap_2()

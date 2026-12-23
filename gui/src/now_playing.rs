@@ -118,7 +118,7 @@ impl NowPlaying {
         let words = v_flex()
             .gap_1()
             .min_w_0()
-            .child(display().text_3xl().line_height(relative(1.15)).child(track.title.clone()))
+            .child(display().line_clamp(2).text_3xl().line_height(relative(1.15)).child(track.title.clone()))
             .child(div().pt_1().text_lg().font_weight(FontWeight::MEDIUM).child(artist_of(track)))
             .child(div().text_color(soft).child(format!("{}{year}", album_of(track))))
             .child(div().pt_1().text_xs().text_color(soft).font_features(theme::figures()).child(stream(track)))
@@ -233,6 +233,8 @@ impl Render for NowPlaying {
                     .pb_4()
                     .child(
                         v_flex()
+                            .id("beside-words")
+                            .overflow_y_scroll()
                             .w(side.max(px(240.)))
                             .flex_none()
                             .justify_center()
