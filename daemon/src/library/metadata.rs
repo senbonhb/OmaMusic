@@ -9,6 +9,7 @@ use omamusic_protocol::Track;
 
 use super::Library;
 use crate::audio::probe::probe;
+use crate::paths::hide_console;
 
 impl Library {
     /// Probes the stream, then adds tags and cover art.
@@ -64,7 +65,8 @@ impl Library {
 
     /// First video frame, if `ffmpeg` is installed.
     fn poster(&self, path: &Path) -> Option<String> {
-        let out = std::process::Command::new("ffmpeg")
+        let mut command = std::process::Command::new("ffmpeg");
+        let out = hide_console(&mut command)
             .args(["-nostdin", "-loglevel", "error", "-protocol_whitelist", "file", "-i"])
             .arg(path)
             .args(["-map", "0:v:0", "-frames:v", "1", "-vf", "scale='min(640,iw)':-2"])

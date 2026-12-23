@@ -1,6 +1,6 @@
 //! IPC types shared by the daemon and its clients.
 //!
-//! Transport: one JSON object per line over `$XDG_RUNTIME_DIR/omamusic.sock`.
+//! Transport: one JSON object per line over a local socket, see [`socket_path`].
 
 use std::path::{Path, PathBuf};
 
@@ -8,19 +8,41 @@ use serde::{Deserialize, Serialize};
 
 pub const SOCKET_NAME: &str = "omamusic.sock";
 
-/// `$OMAMUSIC_SOCK` if set, else `$XDG_RUNTIME_DIR/omamusic.sock`.
+/// The local socket of each system, with the same interface on all of them.
+pub mod socket {
+    #[cfg(unix)]
+    pub use std::os::unix::net::{UnixListener as Listener, UnixStream as Stream};
+    #[cfg(windows)]
+    pub use uds_windows::{UnixListener as Listener, UnixStream as Stream};
+}
+
+/// `$OMAMUSIC_SOCK` if set, else `omamusic.sock` in the user's private folder for it:
+/// `$XDG_RUNTIME_DIR` on Linux, `~/Library/Application Support/omamusic` on macOS and
+/// `%LOCALAPPDATA%\omamusic` on Windows.
 pub fn socket_path() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("OMAMUSIC_SOCK") {
         return Some(path.into());
     }
-    std::env::var_os("XDG_RUNTIME_DIR").map(|dir| PathBuf::from(dir).join(SOCKET_NAME))
+    socket_folder().map(|dir| dir.join(SOCKET_NAME))
+}
+
+fn socket_folder() -> Option<PathBuf> {
+    let var = |name| std::env::var_os(name).map(PathBuf::from);
+    if cfg!(windows) {
+        var("LOCALAPPDATA").map(|dir| dir.join("omamusic"))
+    } else if cfg!(target_os = "macos") {
+        var("HOME").map(|home| home.join("Library/Application Support/omamusic"))
+    } else {
+        var("XDG_RUNTIME_DIR")
+    }
 }
 
 /// Where the program `name` sits beside `exe`. Release files carry the platform
-/// in their names, so `omamusic-linux-x86_64` starts `omamusicd-linux-x86_64`.
+/// in their names, so `omamusic-linux-x86_64` starts `omamusicd-linux-x86_64`,
+/// and `omamusic.exe` starts `omamusicd.exe`.
 pub fn sibling(exe: &Path, name: &str) -> PathBuf {
     let own = exe.file_name().and_then(|own| own.to_str()).unwrap_or_default();
-    let platform = own.find('-').map_or("", |dash| &own[dash..]);
+    let platform = own.find('-').or_else(|| own.find('.')).map_or("", |start| &own[start..]);
     exe.with_file_name(format!("{name}{platform}"))
 }
 
@@ -314,6 +336,7 @@ mod tests {
         assert_eq!(beside("/a/omamusic", "omamusicd"), Path::new("/a/omamusicd"));
         assert_eq!(beside("/a/omamusic-linux-x86_64", "omamusicd"), Path::new("/a/omamusicd-linux-x86_64"));
         assert_eq!(beside("/a-b/omamusicd-linux-x86_64", "omamusic"), Path::new("/a-b/omamusic-linux-x86_64"));
+        assert_eq!(beside("/a/omamusic.exe", "omamusicd"), Path::new("/a/omamusicd.exe"));
     }
 
     #[test]

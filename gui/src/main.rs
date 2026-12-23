@@ -1,0 +1,42 @@
+//! Trial window for 3.0: a gpui-kit client of `omamusicd`, see docs/ROADMAP.md.
+
+extern crate gpui_kit as gpui;
+
+mod daemon;
+mod player;
+mod tracks;
+
+use gpui_kit::component::{Theme, ThemeMode};
+use gpui_kit::*;
+
+fn main() {
+    if cfg!(debug_assertions) && std::env::args().nth(1).as_deref() == Some(daemon::DAEMON_FLAG) {
+        if let Err(e) = omamusicd::run() {
+            eprintln!("omamusicd: {e:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    application().with_assets(gpui_kit::assets::AllAssets).run(|cx| {
+        gpui_kit::init(cx);
+        Theme::change(ThemeMode::Dark, None, cx);
+        player::bind_keys(cx);
+        // Closing the window ends this program; the daemon goes on playing.
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
+
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::centered(None, size(px(1100.), px(720.)), cx)),
+            window_min_size: Some(size(px(720.), px(480.))),
+            titlebar: Some(TitlebarOptions { title: Some("OmaMusic".into()), ..Default::default() }),
+            app_id: Some("omamusic-trial".into()),
+            ..Default::default()
+        };
+        gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| player::Player::new(window, cx)))
+            .detach_and_log_err(cx);
+    });
+}

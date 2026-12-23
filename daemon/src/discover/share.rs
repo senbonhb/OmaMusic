@@ -6,7 +6,7 @@ use anyhow::{Context, Result, bail};
 use soulseek_rs::Client;
 
 use super::Discover;
-use crate::library::music_dir;
+use crate::paths::music_dir;
 
 /// The only folder other users can see.
 pub fn share_dir() -> Result<PathBuf> {

@@ -1,14 +1,13 @@
-//! JSON-lines server on a user-private Unix socket.
+//! JSON-lines server on a user-private local socket.
 
-use std::fs::{File, Permissions};
+use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+use omamusic_protocol::socket::{Listener, Stream};
 use omamusic_protocol::{Command, PlayerState, QUIT_MESSAGE, Response};
 
 use super::commands::{execute, failure, success};
@@ -32,13 +31,18 @@ pub fn quit() {
 const MAX_LINE: u64 = 1 << 20;
 
 pub struct Server {
-    listener: UnixListener,
+    listener: Listener,
     /// Held for the daemon's lifetime; marks the single instance.
     _lock: File,
 }
 
 impl Server {
     pub fn bind(path: &Path) -> Result<Self> {
+        // Unlike Linux's runtime folder, these may not exist yet.
+        #[cfg(any(windows, target_os = "macos"))]
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
         let lock_path = PathBuf::from(format!("{}.lock", path.display()));
         let lock = File::create(&lock_path).with_context(|| format!("cannot create {}", lock_path.display()))?;
         if lock.try_lock().is_err() {
@@ -49,8 +53,10 @@ impl Server {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
             _ => {}
         }
-        let listener = UnixListener::bind(path).with_context(|| format!("cannot bind {}", path.display()))?;
-        std::fs::set_permissions(path, Permissions::from_mode(0o600))?;
+        let listener = Listener::bind(path).with_context(|| format!("cannot bind {}", path.display()))?;
+        // Windows has no file modes; the user's profile is private already.
+        #[cfg(unix)]
+        std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
         Ok(Server { listener, _lock: lock })
     }
 
@@ -76,13 +82,7 @@ impl Server {
     }
 }
 
-fn serve(
-    stream: UnixStream,
-    engine: &Handle,
-    library: &Library,
-    importer: &Importer,
-    discover: &Discover,
-) -> Result<()> {
+fn serve(stream: Stream, engine: &Handle, library: &Library, importer: &Importer, discover: &Discover) -> Result<()> {
     let mut writer = stream.try_clone()?;
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
@@ -110,7 +110,7 @@ fn serve(
     }
 }
 
-fn subscribe(writer: &mut UnixStream, engine: &Handle, importer: &Importer, discover: &Discover) -> Result<()> {
+fn subscribe(writer: &mut Stream, engine: &Handle, importer: &Importer, discover: &Discover) -> Result<()> {
     let mut last: Option<PlayerState> = None;
     let mut sent_rev = None;
     let mut quiet = 0;
@@ -137,7 +137,7 @@ fn subscribe(writer: &mut UnixStream, engine: &Handle, importer: &Importer, disc
     }
 }
 
-fn send(writer: &mut UnixStream, response: &Response) -> Result<()> {
+fn send(writer: &mut Stream, response: &Response) -> Result<()> {
     let mut line = serde_json::to_string(response)?;
     line.push('\n');
     writer.write_all(line.as_bytes())?;

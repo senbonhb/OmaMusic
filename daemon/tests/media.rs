@@ -1,4 +1,6 @@
 //! Needs `ffmpeg` to generate media. Audio goes to the silent sink.
+// Uses shell scripts and file modes to stand in for the helper programs.
+#![cfg(unix)]
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;

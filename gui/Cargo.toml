@@ -1,0 +1,23 @@
+# Trial window for 3.0, see docs/ROADMAP.md. It is its own workspace, so its
+# dependencies stay out of the released app until the trial is accepted.
+[package]
+name = "omamusic-gui"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace]
+
+[dependencies]
+gpui-kit = "=1.1.0"
+omamusic-protocol = { path = "../protocol" }
+# Debug builds run the daemon themselves, so `cargo run` is the whole app.
+omamusicd = { path = "../daemon" }
+serde_json = "1"
+async-channel = "2"
+
+# The same patched cpal as the main workspace, see ../vendor/README.md.
+[patch.crates-io]
+cpal = { path = "../vendor/cpal" }

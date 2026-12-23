@@ -12,6 +12,13 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Check the version
+        run: |
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            ./scripts/check-version.sh "$GITHUB_REF_NAME"
+          else
+            ./scripts/check-version.sh
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -26,9 +33,6 @@ jobs:
         run: APPIMAGE_EXTRACT_AND_RUN=1 ./scripts/package-linux.sh
       - name: Test
         run: CARGO_TARGET_DIR=$PWD/target/pkg cargo test --locked --release
-      - name: Check the PKGBUILD version
-        if: startsWith(github.ref, 'refs/tags/')
-        run: grep -qx "pkgver=${GITHUB_REF_NAME#v}" packaging/arch/PKGBUILD
       - uses: actions/upload-artifact@v4
         with:
           name: linux-packages
@@ -42,5 +46,8 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" --clobber dist/*
           else
-            gh release create "$GITHUB_REF_NAME" --draft --title "OmaMusic $GITHUB_REF_NAME" --notes-from-tag dist/*
+            kind=()
+            [[ $GITHUB_REF_NAME == *-* ]] && kind=(--prerelease)
+            gh release create "$GITHUB_REF_NAME" --draft "${kind[@]}" --title "OmaMusic $GITHUB_REF_NAME" \
+              --notes-from-tag dist/*
           fi

@@ -18,6 +18,8 @@ use notify_debouncer_full::notify::RecursiveMode;
 use notify_debouncer_full::{DebounceEventResult, new_debouncer};
 use rusqlite::Connection;
 
+use crate::paths::{Kind, app_dir, music_dir};
+
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS folders (path TEXT PRIMARY KEY);
@@ -37,6 +39,8 @@ CREATE TABLE IF NOT EXISTS tracks (
     has_video INTEGER NOT NULL,
     art_path TEXT
 );
+-- Tracks without their own cover borrow one from the album; see `tracks::COLUMNS`.
+CREATE INDEX IF NOT EXISTS tracks_album_art ON tracks(album, path) WHERE art_path IS NOT NULL AND has_video = 0;
 CREATE TABLE IF NOT EXISTS playlists (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS playlist_tracks (
     playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
@@ -62,30 +66,10 @@ struct Inner {
 #[derive(Clone)]
 pub struct Library(Arc<Inner>);
 
-/// The listener's music folder; each download source keeps its own folder inside.
-pub(crate) fn music_dir() -> Result<PathBuf> {
-    std::env::var_os("OMAMUSIC_MUSIC_DIR")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Music")))
-        .context("HOME is not set")
-}
-
-/// `$OMAMUSIC_HOME/<kind>` for tests, else the XDG directory.
-fn app_dir(kind: &str, xdg: &str, fallback: &str) -> Result<PathBuf> {
-    if let Some(home) = std::env::var_os("OMAMUSIC_HOME") {
-        return Ok(PathBuf::from(home).join(kind));
-    }
-    let base = std::env::var_os(xdg)
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(fallback)))
-        .context("HOME is not set")?;
-    Ok(base.join("omamusic"))
-}
-
 impl Library {
     pub fn open() -> Result<Self> {
-        let data = app_dir("data", "XDG_DATA_HOME", ".local/share")?;
-        let art_dir = app_dir("cache", "XDG_CACHE_HOME", ".cache")?.join("art");
+        let data = app_dir(Kind::Data)?;
+        let art_dir = app_dir(Kind::Cache)?.join("art");
         std::fs::create_dir_all(&data)?;
         std::fs::create_dir_all(&art_dir)?;
 

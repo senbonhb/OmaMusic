@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Large libraries load and start playing at once. With 10,000 tracks, both took about two
+  seconds.
+- Tests no longer read the real Soulseek account file.
+
+### Changed
+- The audio service can be built for Windows and macOS. Neither is supported yet.
+- The README is shorter; install and usage instructions are in `docs/`.
+- Added CI, contributing notes, issue templates and written rules for branches and versions.
+
 ## 2.0.2
 
 ### Changed

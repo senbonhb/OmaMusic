@@ -38,6 +38,7 @@ install -d "$tree/usr/share/omamusic/omarchy-plugin"
 cp -r plugin/. "$tree/usr/share/omamusic/omarchy-plugin/"
 install -Dm644 packaging/pipewire/omamusic-rates.conf "$tree/usr/share/omamusic/omamusic-rates.conf"
 install -Dm644 README.md "$tree/usr/share/doc/omamusic/README.md"
+install -Dm644 -t "$tree/usr/share/doc/omamusic/docs" docs/install.md docs/guide.md
 install -Dm644 LICENSE "$tree/usr/share/licenses/omamusic/LICENSE"
 tar -C "$tree" --owner=0 --group=0 -czf "dist/$package.tar.gz" usr
 

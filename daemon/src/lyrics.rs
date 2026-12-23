@@ -11,6 +11,7 @@ use omamusic_protocol::{Lyrics, LyricsLine, Track};
 use serde_json::Value;
 
 use crate::library::Library;
+use crate::paths::hide_console;
 
 const SERVICE: &str = "https://lrclib.net/api";
 /// How far a result's length may be from the file's, in seconds.
@@ -82,7 +83,7 @@ fn get(endpoint: &str, fields: &[String]) -> Result<Option<Value>> {
     for field in fields {
         command.args(["--data-urlencode", field]);
     }
-    let out = command
+    let out = hide_console(&mut command)
         .arg(format!("{SERVICE}/{endpoint}"))
         .stdin(Stdio::null())
         .output()

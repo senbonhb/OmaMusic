@@ -88,3 +88,19 @@ fn row_to_track(r: &Row) -> rusqlite::Result<Track> {
         video_url: None,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Without the index every coverless track scans the whole table, which takes
+    /// seconds in a large library.
+    #[test]
+    fn borrowing_album_art_does_not_scan_the_library() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(super::super::SCHEMA).unwrap();
+        let mut query = db.prepare(&format!("EXPLAIN QUERY PLAN SELECT {COLUMNS} FROM tracks WHERE id = 1")).unwrap();
+        let plan: Vec<String> = query.query_map([], |r| r.get(3)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+        assert!(plan.iter().any(|step| step.contains("tracks_album_art")), "{plan:?}");
+    }
+}

@@ -16,9 +16,13 @@ lofty.workspace = true
 rusqlite.workspace = true
 notify.workspace = true
 notify-debouncer-full.workspace = true
-mpris-server.workspace = true
-ksni.workspace = true
 getrandom.workspace = true
 soulseek-rs-lib.workspace = true
+
+# Desktop integration and the native audio host are Linux only for now.
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { workspace = true, features = ["pipewire", "realtime-dbus"] }
+mpris-server.workspace = true
+ksni.workspace = true
 async-io.workspace = true
 futures-lite.workspace = true

@@ -146,10 +146,13 @@ fn spawn_null_sink(mut renderer: Renderer, rate: u32) {
 }
 
 fn build_stream(renderer: Renderer, rate: u32, channels: u16) -> Result<cpal::Stream> {
+    #[cfg(target_os = "linux")]
     let host = cpal::host_from_id(cpal::HostId::PipeWire).unwrap_or_else(|e| {
         eprintln!("PipeWire host unavailable ({e}); using the default host");
         cpal::default_host()
     });
+    #[cfg(not(target_os = "linux"))]
+    let host = cpal::default_host();
     let device = host.default_output_device().context("no audio output device")?;
     let config = cpal::StreamConfig { channels, sample_rate: rate, buffer_size: cpal::BufferSize::Default };
 
