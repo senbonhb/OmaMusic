@@ -1,9 +1,10 @@
-# Builds the release tagged v$pkgver: put this file and omamusic.install in an empty
-# directory and run `makepkg -si`.
+# Installs the built program from the release tagged v$pkgver. This file is all you need:
+# put it in an empty directory and run `makepkg -si`. The copy attached to a release carries
+# the download's checksum.
 # No GPU driver is listed on purpose. Update the system first (`pacman -Syu`), so the
 # dependencies are not installed on top of older graphics libraries.
 pkgname=omamusic
-pkgver=2.0.1
+pkgver=2.0.2
 pkgrel=1
 pkgdesc="Local music player for Omarchy (FLAC, MP3, MP4, M4A)"
 arch=('x86_64')
@@ -15,51 +16,12 @@ depends=('alsa-lib' 'dbus' 'gcc-libs' 'glibc' 'gtk3' 'hicolor-icon-theme' 'libpi
          'ffmpeg'            # poster frames and YouTube import
          'nodejs' 'yt-dlp'   # YouTube and Spotify import
          'gst-plugins-good' 'gst-plugins-bad' 'gst-libav' 'gst-plugin-dav1d')  # video in the window
-makedepends=('cargo' 'clang' 'git' 'librsvg' 'npm' 'pkgconf')
 optdepends=('qt6-multimedia-ffmpeg: video in the Omarchy bar dropdown')
-install=omamusic.install
-# The bundled SQLite does not link with makepkg's LTO flags.
-options=('!lto' '!debug')
-source=("$pkgname::git+$url.git#tag=v$pkgver")
+# The programs are already built and stripped.
+options=('!strip' '!debug')
+source=("$pkgname-$pkgver.tar.gz::$url/releases/download/v$pkgver/$pkgname-linux-x86_64.tar.gz")
 sha256sums=('SKIP')
 
-prepare() {
-  cd "$srcdir/$pkgname"
-  cargo fetch --locked
-  cd ui
-  npm ci --no-fund --no-audit
-}
-
-build() {
-  cd "$srcdir/$pkgname"
-  (cd ui && npm run build)
-  export CARGO_TARGET_DIR=target
-  # Keep the builder's home directory out of the shipped binaries.
-  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build"
-  export CFLAGS="${CFLAGS:-} -ffile-prefix-map=$HOME=/build"
-  cargo build --frozen --release -p omamusicd
-  cargo build --frozen --release -p omamusic-desktop
-}
-
-check() {
-  cd "$srcdir/$pkgname"
-  CARGO_TARGET_DIR=target cargo test --frozen --release
-}
-
 package() {
-  cd "$srcdir/$pkgname"
-  local bin
-  for bin in omamusic omamusicd; do
-    install -Dm755 "target/release/$bin" "$pkgdir/usr/bin/$bin"
-  done
-  install -Dm644 packaging/arch/omamusic.desktop "$pkgdir/usr/share/applications/omamusic.desktop"
-  local icons=app/icons
-  install -Dm644 "$icons/icon.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/omamusic.png"
-  install -Dm644 "$icons/icon-512.png" "$pkgdir/usr/share/icons/hicolor/512x512/apps/omamusic.png"
-  install -Dm644 "$icons/icon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/omamusic.svg"
-  install -d "$pkgdir/usr/share/omamusic/omarchy-plugin"
-  cp -r plugin/. "$pkgdir/usr/share/omamusic/omarchy-plugin/"
-  install -Dm644 packaging/pipewire/omamusic-rates.conf "$pkgdir/usr/share/omamusic/omamusic-rates.conf"
-  install -Dm644 README.md "$pkgdir/usr/share/doc/omamusic/README.md"
-  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/omamusic/LICENSE"
+  cp -r --no-preserve=ownership "$srcdir/usr" "$pkgdir/"
 }

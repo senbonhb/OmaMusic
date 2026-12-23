@@ -56,7 +56,7 @@ libraries:
 sudo pacman -Syu
 ```
 
-Then download `PKGBUILD` and `omamusic.install` from the
+Then download `PKGBUILD` from the
 [latest release](https://github.com/senbonhb/OmaMusic/releases/latest) into an empty folder,
 and in that folder run:
 
@@ -64,8 +64,16 @@ and in that folder run:
 makepkg -si                                        # system package, with its dependencies
 ```
 
-It builds the release's tagged source and needs `base-devel`. The install message shows how to
-add the bar dropdown.
+It downloads the release's built program, so nothing is compiled. It needs `base-devel`.
+
+On Omarchy, add the bar dropdown for your user:
+
+```bash
+mkdir -p ~/.config/omarchy/plugins
+cp -rT /usr/share/omamusic/omarchy-plugin ~/.config/omarchy/plugins/senbon.omamusic
+omarchy bar put senbon.omamusic --section right
+omarchy restart shell
+```
 
 To install for the current user only instead (no sudo), run this from the top of the
 checkout. It needs [mise](https://mise.jdx.dev), Rust 1.92+, `clang`, `pkgconf` and the
@@ -209,13 +217,14 @@ cargo fmt --all                      # formatting
 node scripts/test-plugin-model.mjs   # bar plugin parser test
 node scripts/test-grouping.mjs       # how songs, albums and artists are grouped
 ./scripts/build-binaries.sh          # release binaries into dist/
-./scripts/package-linux.sh           # .deb, .rpm, AppImage into dist/ (on Ubuntu 24.04)
+./scripts/package-linux.sh           # release packages into dist/ (on Ubuntu 24.04)
 python3 scripts/make-logo.py         # regenerate icons (needs librsvg)
 ```
 
 Release packages are built on Ubuntu 24.04, so that they also run on newer systems. Pushing
 a `v*` tag makes [the release workflow](.github/workflows/release.yml) build them and attach
-them to a draft release. The workflow also lists the system packages the script needs.
+them to a draft release, or to the release already made for that tag. The workflow also lists
+the system packages the script needs.
 
 `cargo run` builds the UI only if it has not been built. When editing the UI, use
 `npm run tauri dev` in `ui/` for live reload.

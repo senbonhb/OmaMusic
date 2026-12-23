@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.2
+
+### Changed
+- On Arch, `PKGBUILD` is the only file needed. It installs the release's built program from
+  `omamusic-linux-x86_64.tar.gz`, so nothing is compiled.
+- The package no longer prints setup notes after installing; they are in the README.
+
 ## 2.0.1
 
 ### Changed
