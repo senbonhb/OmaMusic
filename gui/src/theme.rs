@@ -22,6 +22,7 @@ pub fn apply(cx: &mut App) {
         theme.link = accent;
         theme.caret = accent;
         theme.slider_bar = accent;
+        theme.progress_bar = accent;
         theme.table_active = accent.opacity(0.12);
         theme.table_active_border = accent.opacity(0.6);
     });

@@ -2,14 +2,24 @@
 
 extern crate gpui_kit as gpui;
 
+mod collections;
 mod daemon;
+mod discover;
+mod filters;
+mod folders;
+mod grid;
 mod library;
+mod lyrics;
+mod now_playing;
 mod player_bar;
 mod queue;
+mod settings;
 mod shell;
 mod songs;
+mod store;
 mod theme;
-mod tracks;
+mod track_list;
+mod widgets;
 
 use gpui_kit::*;
 

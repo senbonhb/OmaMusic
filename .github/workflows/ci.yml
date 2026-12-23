@@ -35,5 +35,5 @@ jobs:
       - run: node scripts/test-plugin-model.mjs
       - run: node scripts/test-grouping.mjs
       - name: Check the gpui window
-        run: cargo fmt --check && cargo clippy --locked -- -D warnings
+        run: cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
         working-directory: gui

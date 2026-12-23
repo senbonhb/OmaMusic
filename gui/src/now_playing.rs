@@ -1,0 +1,232 @@
+//! Now Playing: the cover, what the file is, what comes next, and the lyrics.
+
+use std::path::Path;
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::tag::Tag;
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use omamusic_protocol::{Command, PlaybackState, PlayerState, QualityTag, Track};
+
+use crate::lyrics::LyricsView;
+use crate::shell::Back;
+use crate::store::{self, Changed, Store};
+use crate::widgets::{album_of, artist_of, cover, empty, format_time};
+
+/// How many of the songs to come are listed.
+const UP_NEXT: usize = 4;
+
+pub struct Close;
+
+pub struct NowPlaying {
+    store: Entity<Store>,
+    lyrics: Entity<LyricsView>,
+    /// The listener asked for the lyrics.
+    words: bool,
+    open: bool,
+    focus: FocusHandle,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl EventEmitter<Close> for NowPlaying {}
+
+/// "FLAC · 24-bit · 96 kHz".
+fn stream(track: &Track) -> String {
+    if track.codec == "no audio" {
+        return "NO AUDIO IN THIS FILE".into();
+    }
+    let depth = track.bit_depth.map(|depth| format!("{depth}-bit"));
+    let rate = format!("{} kHz", track.sample_rate as f32 / 1000.);
+    [Some(track.codec.to_uppercase()), depth, Some(rate)].into_iter().flatten().collect::<Vec<_>>().join(" · ")
+}
+
+impl NowPlaying {
+    pub fn new(store: &Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let lyrics = cx.new(|cx| LyricsView::new(store, window, cx));
+        let subscriptions = vec![
+            cx.subscribe(store, |this: &mut Self, _, event, cx| {
+                if this.open && matches!(event, Changed::Player) {
+                    cx.notify();
+                }
+            }),
+            cx.observe_window_bounds(window, |_, _, cx| cx.notify()),
+        ];
+        Self {
+            store: store.clone(),
+            lyrics,
+            words: false,
+            open: false,
+            focus: cx.focus_handle(),
+            _subscriptions: subscriptions,
+        }
+    }
+
+    pub fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.open = open;
+        let shown = open && self.words;
+        self.lyrics.update(cx, |lyrics, cx| lyrics.set_shown(shown, cx));
+        cx.notify();
+    }
+
+    fn toggle_words(&mut self, cx: &mut Context<Self>) {
+        self.words = !self.words;
+        self.set_open(self.open, cx);
+    }
+
+    /// The daemon makes the sound, so a video is handed to the system's player with the song paused.
+    fn open_video(&mut self, path: String, cx: &mut Context<Self>) {
+        store::send(&self.store, Command::Pause, cx);
+        cx.open_with_system(Path::new(&path));
+    }
+
+    fn about(&self, track: &Track, cx: &mut Context<Self>) -> Div {
+        let muted = cx.theme().muted_foreground;
+        let year = track.year.filter(|year| *year > 0).map(|year| format!(" · {year}")).unwrap_or_default();
+        let badge = match track.quality_tag {
+            QualityTag::Lossless => "LOSSLESS",
+            QualityTag::Compressed => "COMPRESSED",
+        };
+        let video = track.has_video.then(|| {
+            let path = track.path.clone();
+            Button::new("open-video")
+                .outline()
+                .icon(IconName::ExternalLink)
+                .label("Open video")
+                .on_click(cx.listener(move |this, _, _, cx| this.open_video(path.clone(), cx)))
+        });
+        v_flex()
+            .gap_1()
+            .min_w_0()
+            .child(div().text_2xl().font_weight(FontWeight::BOLD).child(track.title.clone()))
+            .child(div().child(artist_of(track)))
+            .child(div().text_color(muted).child(format!("{}{year}", album_of(track))))
+            .child(div().text_xs().text_color(muted).child(stream(track)))
+            .children((track.codec != "no audio").then(|| h_flex().child(Tag::secondary().small().child(badge))))
+            .child(
+                h_flex().gap_2().pt_2().children(video).child(
+                    Button::new("lyrics")
+                        .map(|button| if self.words { button.primary() } else { button.outline() })
+                        .icon(IconName::MicVocal)
+                        .label("Lyrics")
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_words(cx))),
+                ),
+            )
+    }
+
+    fn up_next(&self, state: &PlayerState, cx: &App) -> Option<Div> {
+        let first = state.queue_index.map_or(0, |index| index + 1);
+        let muted = cx.theme().muted_foreground;
+        let rows: Vec<_> = state
+            .queue
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take(UP_NEXT)
+            .map(|(index, track)| {
+                let store = self.store.clone();
+                h_flex()
+                    .id(("next", index))
+                    .h_12()
+                    .gap_3()
+                    .rounded(cx.theme().radius)
+                    .cursor_pointer()
+                    .tab_index(0)
+                    .hover(|style| style.bg(cx.theme().muted))
+                    .focus_visible(|style| style.bg(cx.theme().muted))
+                    .child(cover(Some(track), px(36.), false, cx))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().truncate().text_sm().child(track.title.clone()))
+                            .child(div().truncate().text_xs().text_color(muted).child(artist_of(track))),
+                    )
+                    .child(div().flex_none().text_xs().text_color(muted).child(format_time(track.duration_ms)))
+                    .on_click(move |_, _, cx| store::send(&store, Command::Jump { index }, cx))
+            })
+            .collect();
+        (!rows.is_empty())
+            .then(|| v_flex().pt_4().child(div().text_xs().text_color(muted).child("UP NEXT")).children(rows))
+    }
+}
+
+impl Focusable for NowPlaying {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for NowPlaying {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let state = &self.store.read(cx).state;
+        let track = state.track.clone().filter(|_| state.state != PlaybackState::Stopped);
+        let up_next = (!self.words).then(|| self.up_next(state, cx)).flatten();
+        let viewport = window.viewport_size();
+
+        let top = h_flex().flex_none().p_2().child(
+            Button::new("close-now")
+                .ghost()
+                .icon(IconName::ChevronDown)
+                .tooltip("Close (Esc)")
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(Close))),
+        );
+
+        let body = match track {
+            None => empty("Nothing playing.", cx).flex_1().into_any_element(),
+            Some(track) if self.words => {
+                // The cover gives way to the words in a short window.
+                let side = (viewport.height - px(420.)).max(px(120.)).min(px(360.));
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .items_stretch()
+                    .justify_center()
+                    .gap_8()
+                    .px_8()
+                    .pb_4()
+                    .child(
+                        v_flex()
+                            .w(side.max(px(240.)))
+                            .flex_none()
+                            .justify_center()
+                            .gap_3()
+                            .child(cover(Some(&track), side, false, cx))
+                            .child(self.about(&track, cx)),
+                    )
+                    .child(div().flex_1().min_w_0().max_w(px(640.)).child(self.lyrics.clone()))
+                    .into_any_element()
+            }
+            Some(track) => {
+                let side = (viewport.height - px(240.)).max(px(160.)).min(px(400.));
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .justify_center()
+                    .gap_8()
+                    .px_8()
+                    .pb_4()
+                    .child(cover(Some(&track), side, false, cx))
+                    .child(
+                        v_flex()
+                            .id("about")
+                            .w(px(320.))
+                            .max_h_full()
+                            .overflow_y_scroll()
+                            .child(self.about(&track, cx))
+                            .children(up_next),
+                    )
+                    .into_any_element()
+            }
+        };
+
+        v_flex()
+            .size_full()
+            .bg(cx.theme().background)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|_, _: &Back, _, cx| cx.emit(Close)))
+            .child(top)
+            .child(body)
+    }
+}

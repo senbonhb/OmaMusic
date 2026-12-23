@@ -8,29 +8,44 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_fl
 use gpui_kit::*;
 use omamusic_protocol::{Command, PlaybackState};
 
-use crate::shell::Shell;
-use crate::tracks::{artist_of, cover, format_time};
+use crate::shell::{ARROWS, Shell};
+use crate::widgets::{artist_of, cover, format_time};
 
 impl Shell {
     pub(crate) fn bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let track = self.state.track.as_ref();
-        let empty = self.state.queue.is_empty();
-        let playing = self.state.state == PlaybackState::Playing;
+        let state = &self.store.read(cx).state;
+        let track = state.track.as_ref();
+        let empty = state.queue.is_empty();
+        let playing = state.state == PlaybackState::Playing;
         let position =
-            if self.dragging { (self.seek.read(cx).value().end() * 1000.) as u64 } else { self.state.position_ms };
+            if self.dragging { (self.seek.read(cx).value().end() * 1000.) as u64 } else { state.position_ms };
         let muted = cx.theme().muted_foreground;
 
-        let now = h_flex().w_1_4().min_w_0().gap_3().child(cover(track, px(48.), cx)).child(
-            v_flex()
-                .min_w_0()
-                .text_sm()
-                .child(
-                    div()
-                        .truncate()
-                        .child(track.map_or_else(|| "Nothing playing".to_string(), |track| track.title.clone())),
-                )
-                .child(div().truncate().text_xs().text_color(muted).child(track.map(artist_of).unwrap_or_default())),
-        );
+        // Opens Now Playing.
+        let now = h_flex()
+            .id("now-playing")
+            .w_1_4()
+            .min_w_0()
+            .gap_3()
+            .cursor_pointer()
+            .tab_index(0)
+            .rounded(cx.theme().radius)
+            .focus_visible(|style| style.bg(cx.theme().muted))
+            .on_click(cx.listener(|this, _, window, cx| this.open_now_playing(window, cx)))
+            .child(cover(track, px(48.), false, cx))
+            .child(
+                v_flex()
+                    .min_w_0()
+                    .text_sm()
+                    .child(
+                        div()
+                            .truncate()
+                            .child(track.map_or_else(|| "Nothing playing".to_string(), |track| track.title.clone())),
+                    )
+                    .child(
+                        div().truncate().text_xs().text_color(muted).child(track.map(artist_of).unwrap_or_default()),
+                    ),
+            );
 
         let controls = h_flex()
             .justify_center()
@@ -65,13 +80,9 @@ impl Shell {
             .text_xs()
             .text_color(muted)
             .child(format_time(Some(position)))
-            .child(
-                div().flex_1().child(
-                    Slider::new(&self.seek)
-                        .accessibility_label("Seek")
-                        .disabled(self.state.state == PlaybackState::Stopped),
-                ),
-            )
+            .child(div().flex_1().key_context(ARROWS).child(
+                Slider::new(&self.seek).accessibility_label("Seek").disabled(state.state == PlaybackState::Stopped),
+            ))
             .child(format_time(track.and_then(|track| track.duration_ms)));
 
         // Its own width: a quarter of a narrow window would not hold these.
@@ -80,14 +91,15 @@ impl Shell {
             .justify_end()
             .gap_3()
             .pr_2()
-            .child(Checkbox::new("bit-perfect").label("Bit-perfect").checked(self.state.bit_perfect).on_change(
+            .child(Checkbox::new("bit-perfect").label("Bit-perfect").checked(state.bit_perfect).on_change(
                 cx.listener(|this, enabled: &bool, _, cx| this.send(Command::SetBitPerfect { enabled: *enabled }, cx)),
             ))
             .child(Icon::new(IconName::Volume2).text_color(muted))
             .child(
                 div()
                     .w_24()
-                    .child(Slider::new(&self.volume).accessibility_label("Volume").disabled(self.state.bit_perfect)),
+                    .key_context(ARROWS)
+                    .child(Slider::new(&self.volume).accessibility_label("Volume").disabled(state.bit_perfect)),
             );
 
         h_flex()

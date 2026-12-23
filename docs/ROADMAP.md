@@ -9,8 +9,8 @@ socket protocol and the Omarchy dropdown stay.
 2. **Trial build:** a gpui-kit window on the daemon with a large track list, cover art and a seek
    bar. Then go or no-go.
 3. **Portability:** audio, media keys, tray, local socket and file paths on each system.
-4. **Rebuild:** page by page, each design agreed before it is built. In progress: the main window
-   and the Library and Queue pages are built.
+4. **Rebuild:** page by page, each design agreed before it is built. All pages are built in `gui/`; next is
+   testing them and closing the gaps listed in [its README](../gui/README.md).
 5. **Ship:** packages, betas, manual testing, merge to `main`, tag `v3.0.0`.
 
 ## Linux first

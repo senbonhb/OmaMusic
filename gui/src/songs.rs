@@ -1,5 +1,5 @@
-//! Which entries are copies of one recording. Display only: nothing here changes
-//! a file or the database.
+//! How the library is sorted into songs, albums and artists. Display only: playlists
+//! keep their own entries, and nothing here changes a file or the database.
 
 use std::collections::HashMap;
 
@@ -75,6 +75,61 @@ pub fn unique_songs<'a>(tracks: impl IntoIterator<Item = &'a Track>) -> Vec<Trac
     kept
 }
 
+/// Whom an album or song is filed under.
+pub fn filed_under(track: &Track) -> &str {
+    primary_artist(track.album_artist.as_deref().or(track.artist.as_deref()).unwrap_or("Unknown artist"))
+}
+
+/// An album or an artist and its songs.
+pub struct Group {
+    pub key: String,
+    pub name: String,
+    pub artist: String,
+    pub tracks: Vec<Track>,
+}
+
+/// Groups in the order their first tracks appear.
+fn group_by<'a>(
+    tracks: impl IntoIterator<Item = &'a Track>,
+    key_of: impl Fn(&Track) -> String,
+    name_of: impl Fn(&Track) -> String,
+) -> Vec<Group> {
+    let mut groups: Vec<(Group, Vec<&Track>)> = Vec::new();
+    let mut places: HashMap<String, usize> = HashMap::new();
+    for track in tracks {
+        let key = key_of(track);
+        let at = *places.entry(key.clone()).or_insert_with(|| {
+            let group = Group { key, name: name_of(track), artist: filed_under(track).into(), tracks: Vec::new() };
+            groups.push((group, Vec::new()));
+            groups.len() - 1
+        });
+        groups[at].1.push(track);
+    }
+    groups.into_iter().map(|(group, members)| Group { tracks: unique_songs(members), ..group }).collect()
+}
+
+fn album_name(track: &Track) -> String {
+    track.album.clone().unwrap_or_else(|| "Unknown album".into())
+}
+
+/// One entry per album title and first-named artist, in disc and track order.
+pub fn albums<'a>(tracks: impl IntoIterator<Item = &'a Track>) -> Vec<Group> {
+    let key = |t: &Track| format!("{}\0{}", fold(filed_under(t)), fold(&album_name(t)));
+    let mut groups = group_by(tracks, key, album_name);
+    for group in &mut groups {
+        group.tracks.sort_by_key(|t| (t.disc_no.unwrap_or(1), t.track_no.unwrap_or(0)));
+    }
+    groups.sort_by_cached_key(|group| (fold(&group.artist), fold(&group.name)));
+    groups
+}
+
+/// One entry per first-named artist, however its capitals are written.
+pub fn artists<'a>(tracks: impl IntoIterator<Item = &'a Track>) -> Vec<Group> {
+    let mut groups = group_by(tracks, |t| fold(filed_under(t)), |t| filed_under(t).into());
+    groups.sort_by_cached_key(|group| fold(&group.name));
+    groups
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,5 +179,29 @@ mod tests {
         assert_eq!(ids(&[loser.clone(), longer]), [1, 4]);
         assert_eq!(ids(&[loser, track(5, "Loser", Some("Beck"))]), [1, 5]);
         assert_eq!(ids(&[track(6, "01", None), track(7, "01", None)]), [6, 7]);
+    }
+
+    #[test]
+    fn groups_albums_and_artists() {
+        let song = |id, title: &str, artist: &str, album: &str, track_no| Track {
+            album: Some(album.into()),
+            track_no: Some(track_no),
+            ..track(id, title, Some(artist))
+        };
+        let library = [
+            song(1, "Maneater", "Nelly Furtado", "Loose", 2),
+            song(2, "Promiscuous", "Nelly Furtado, Timbaland", "Loose", 1),
+            song(3, "Say It Right", "nelly furtado", "loose", 3),
+            song(4, "Maneater", "Nelly Furtado", "Loose", 2),
+        ];
+        assert_eq!(artists(&library).len(), 1);
+        let found = albums(&library);
+        assert_eq!(found.len(), 1);
+        let titles: Vec<_> = found[0].tracks.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(titles, ["Promiscuous", "Maneater", "Say It Right"]);
+
+        // A single and the full album both keep the song.
+        let both = [song(5, "Dracula", "Tame Impala", "Dracula", 1), song(6, "Dracula", "Tame Impala", "Deadbeat", 1)];
+        assert_eq!(albums(&both).len(), 2);
     }
 }
