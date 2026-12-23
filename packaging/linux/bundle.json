@@ -5,7 +5,7 @@
     "category": "Music",
     "shortDescription": "Local lossless music player",
     "longDescription": "Plays your own FLAC, MP3, MP4 and M4A files, untouched.",
-    "license": "MIT",
+    "license": "GPL-3.0-only",
     "icon": ["icons/icon.png", "icons/icon-512.png"],
     "linux": {
       "deb": {

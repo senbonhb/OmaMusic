@@ -231,4 +231,5 @@ are clients of its socket, which is why music continues when the window is close
 
 ## License
 
-[MIT](LICENSE). The patched `cpal` in `vendor/` keeps its own license.
+Copyright (c) 2026 senbon. Licensed under the [GNU General Public License v3.0 only](LICENSE)
+(`GPL-3.0-only`). The patched `cpal` in `vendor/` keeps its own license.
