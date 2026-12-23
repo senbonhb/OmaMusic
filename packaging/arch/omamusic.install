@@ -1,5 +1,7 @@
 post_install() {
   cat <<'MSG'
+==> Tray icon: your bar has to show StatusNotifierItem icons. In Waybar, add "tray"
+    to one of the module lists in ~/.config/waybar/config.jsonc and restart Waybar.
 ==> Omarchy bar dropdown (per user):
       mkdir -p ~/.config/omarchy/plugins
       cp -rT /usr/share/omamusic/omarchy-plugin ~/.config/omarchy/plugins/senbon.omamusic

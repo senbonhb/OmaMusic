@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "senbon.omamusic",
   "name": "OmaMusic",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "author": "senbon",
   "description": "Now playing, playback controls and quality badge for the OmaMusic daemon",
   "kinds": [

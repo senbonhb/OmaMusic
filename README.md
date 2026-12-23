@@ -27,7 +27,7 @@ OmaMusic runs on 64-bit Intel/AMD Linux. There is no Windows or macOS version.
 
 | System | How to install |
 | --- | --- |
-| Arch, Omarchy | build the package from source |
+| Arch, Omarchy | `makepkg -si` with the release `PKGBUILD` |
 | Ubuntu 24.04+, Debian 13+ | `.deb` |
 | Fedora | `.rpm` |
 | Other distributions | AppImage |
@@ -49,13 +49,23 @@ the AppIndicator extension. The bar dropdown is Omarchy only.
 
 ### Arch and Omarchy
 
+First update the whole system, so the dependencies are not installed on top of older graphics
+libraries:
+
 ```bash
-git clone https://github.com/senbonhb/OmaMusic.git
-cd OmaMusic/packaging/arch
-makepkg -si                                        # system package
+sudo pacman -Syu
 ```
 
-The package's install message shows how to add the bar dropdown.
+Then download `PKGBUILD` and `omamusic.install` from the
+[latest release](https://github.com/senbonhb/OmaMusic/releases/latest) into an empty folder,
+and in that folder run:
+
+```bash
+makepkg -si                                        # system package, with its dependencies
+```
+
+It builds the release's tagged source and needs `base-devel`. The install message shows how to
+add the bar dropdown.
 
 To install for the current user only instead (no sudo), run this from the top of the
 checkout. It needs [mise](https://mise.jdx.dev), Rust 1.92+, `clang`, `pkgconf` and the
@@ -106,7 +116,12 @@ Click the tray icon for the player menu: track details, play controls, seek, vol
 bit-perfect. It needs a tray that supports StatusNotifierItem: KDE Plasma, Waybar and most
 others do; GNOME needs the AppIndicator extension.
 
-For video, install the GStreamer plugins:
+No tray icon on Hyprland? The bar draws it, so check that yours has a tray. In Waybar, add
+`"tray"` to a module list such as `modules-right` in `~/.config/waybar/config.jsonc`, then
+restart Waybar.
+
+The Arch package installs the GStreamer plugins for video. With `install.sh`, install them
+yourself:
 
 ```bash
 sudo pacman -S gst-plugins-good gst-plugins-bad gst-libav gst-plugin-dav1d
@@ -126,7 +141,7 @@ Under **Folders**, paste a link and press **Import**. Songs are saved to
 and order appears in the sidebar. Importing the same link again fetches only new songs;
 songs removed from the original leave the playlist but stay on disk.
 
-Imports need these programs; **Cancel** stops one that is running.
+Imports need these programs, which the Arch package installs; **Cancel** stops one that is running.
 
 ```bash
 sudo pacman -S yt-dlp ffmpeg nodejs curl           # curl is for Spotify links

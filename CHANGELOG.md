@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.0.1
+
+### Changed
+- The license is now GPL-3.0-only.
+- The Arch package installs everything the app's features use, including `yt-dlp`, `ffmpeg`,
+  `nodejs`, `curl` and the video plugins.
+- The release's `PKGBUILD` builds on its own from the tagged source; download it with
+  `omamusic.install`.
+
+### Notes
+- Update the system (`sudo pacman -Syu`) before building the package.
+- The tray icon needs a bar with a tray, such as Waybar with its `tray` module.
+
 ## 2.0.0
 
 ### Changed

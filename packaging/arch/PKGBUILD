@@ -1,34 +1,29 @@
-# Builds the package from this source tree: run `makepkg -si` in this directory.
+# Builds the release tagged v$pkgver: put this file and omamusic.install in an empty
+# directory and run `makepkg -si`.
+# No GPU driver is listed on purpose. Update the system first (`pacman -Syu`), so the
+# dependencies are not installed on top of older graphics libraries.
 pkgname=omamusic
-pkgver=2.0.0
+pkgver=2.0.1
 pkgrel=1
 pkgdesc="Local music player for Omarchy (FLAC, MP3, MP4, M4A)"
 arch=('x86_64')
 url="https://github.com/senbonhb/OmaMusic"
 license=('GPL-3.0-only')
-depends=('alsa-lib' 'dbus' 'gcc-libs' 'glibc' 'gtk3' 'hicolor-icon-theme' 'libpipewire' 'webkit2gtk-4.1')
-makedepends=('cargo' 'clang' 'librsvg' 'npm' 'pkgconf')
-checkdepends=('ffmpeg')
-optdepends=('ffmpeg: poster frames for video files, and YouTube import'
-            'yt-dlp: import YouTube and Spotify playlists'
-            'nodejs: import YouTube and Spotify playlists'
-            'curl: import Spotify playlists and look up lyrics'
-            'gst-plugins-good: video in the main window'
-            'gst-plugins-bad: video in the main window'
-            'gst-libav: H.264/AAC video in the main window'
-            'gst-plugin-dav1d: AV1 video in the main window'
-            'qt6-multimedia-ffmpeg: video in the bar dropdown')
+# Everything the app's features use is required, so none of them is missing after install.
+depends=('alsa-lib' 'dbus' 'gcc-libs' 'glibc' 'gtk3' 'hicolor-icon-theme' 'libpipewire' 'webkit2gtk-4.1'
+         'curl'              # Spotify links and online lyrics
+         'ffmpeg'            # poster frames and YouTube import
+         'nodejs' 'yt-dlp'   # YouTube and Spotify import
+         'gst-plugins-good' 'gst-plugins-bad' 'gst-libav' 'gst-plugin-dav1d')  # video in the window
+makedepends=('cargo' 'clang' 'git' 'librsvg' 'npm' 'pkgconf')
+optdepends=('qt6-multimedia-ffmpeg: video in the Omarchy bar dropdown')
 install=omamusic.install
 # The bundled SQLite does not link with makepkg's LTO flags.
 options=('!lto' '!debug')
-source=()
+source=("$pkgname::git+$url.git#tag=v$pkgver")
+sha256sums=('SKIP')
 
 prepare() {
-  rm -rf "$srcdir/$pkgname"
-  mkdir -p "$srcdir/$pkgname"
-  tar -C "$startdir/../.." \
-    --exclude=./target --exclude=./testdata --exclude=node_modules --exclude=dist \
-    --exclude=./.git --exclude=./packaging/arch -cf - . | tar -C "$srcdir/$pkgname" -xf -
   cd "$srcdir/$pkgname"
   cargo fetch --locked
   cd ui
@@ -57,7 +52,7 @@ package() {
   for bin in omamusic omamusicd; do
     install -Dm755 "target/release/$bin" "$pkgdir/usr/bin/$bin"
   done
-  install -Dm644 "$startdir/omamusic.desktop" "$pkgdir/usr/share/applications/omamusic.desktop"
+  install -Dm644 packaging/arch/omamusic.desktop "$pkgdir/usr/share/applications/omamusic.desktop"
   local icons=app/icons
   install -Dm644 "$icons/icon.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/omamusic.png"
   install -Dm644 "$icons/icon-512.png" "$pkgdir/usr/share/icons/hicolor/512x512/apps/omamusic.png"
