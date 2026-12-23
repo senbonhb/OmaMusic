@@ -4,15 +4,21 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::slider::Slider;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
+use gpui_kit::component::tag::Tag;
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::*;
-use omamusic_protocol::{Command, PlaybackState};
+use omamusic_protocol::{Command, PlaybackState, QualityTag};
 
+use crate::motion;
 use crate::shell::{ARROWS, Shell};
+use crate::theme;
 use crate::widgets::{artist_of, cover, format_time};
 
+/// Narrower than this and the quality badge goes.
+const BADGE_FROM: Pixels = px(960.);
+
 impl Shell {
-    pub(crate) fn bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = &self.store.read(cx).state;
         let track = state.track.as_ref();
         let empty = state.queue.is_empty();
@@ -22,30 +28,35 @@ impl Shell {
         let muted = cx.theme().muted_foreground;
 
         // Opens Now Playing.
-        let now = h_flex()
-            .id("now-playing")
-            .w_1_4()
-            .min_w_0()
-            .gap_3()
-            .cursor_pointer()
-            .tab_index(0)
-            .rounded(cx.theme().radius)
-            .focus_visible(|style| style.bg(cx.theme().muted))
-            .on_click(cx.listener(|this, _, window, cx| this.open_now_playing(window, cx)))
-            .child(cover(track, px(48.), false, cx))
-            .child(
-                v_flex()
-                    .min_w_0()
-                    .text_sm()
-                    .child(
-                        div()
-                            .truncate()
-                            .child(track.map_or_else(|| "Nothing playing".to_string(), |track| track.title.clone())),
-                    )
-                    .child(
-                        div().truncate().text_xs().text_color(muted).child(track.map(artist_of).unwrap_or_default()),
+        let now =
+            h_flex()
+                .id("now-playing")
+                .w_1_4()
+                .min_w_0()
+                .gap_3()
+                .cursor_pointer()
+                .tab_index(0)
+                .rounded(cx.theme().radius)
+                .focus_visible(|style| style.bg(cx.theme().muted))
+                .on_click(cx.listener(|this, _, window, cx| this.open_now_playing(window, cx)))
+                .child(motion::appear(
+                    ElementId::Name(track.map(|track| track.path.clone()).unwrap_or_default().into()),
+                    h_flex().min_w_0().gap_3().child(cover(track, px(48.), false, cx)).child(
+                        v_flex()
+                            .min_w_0()
+                            .text_sm()
+                            .child(div().truncate().font_weight(FontWeight::MEDIUM).child(
+                                track.map_or_else(|| "Nothing playing".to_string(), |track| track.title.clone()),
+                            ))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(track.map(artist_of).unwrap_or_default()),
+                            ),
                     ),
-            );
+                ));
 
         let controls = h_flex()
             .justify_center()
@@ -79,6 +90,7 @@ impl Shell {
             .gap_3()
             .text_xs()
             .text_color(muted)
+            .font_features(theme::figures())
             .child(format_time(Some(position)))
             .child(div().flex_1().key_context(ARROWS).child(
                 Slider::new(&self.seek).accessibility_label("Seek").disabled(state.state == PlaybackState::Stopped),
@@ -91,6 +103,18 @@ impl Shell {
             .justify_end()
             .gap_3()
             .pr_2()
+            // A narrow window has no room for it.
+            .children(
+                track
+                    .filter(|track| state.state != PlaybackState::Stopped && track.codec != "no audio")
+                    .filter(|_| window.viewport_size().width >= BADGE_FROM)
+                    .map(|track| {
+                        Tag::secondary().small().child(match track.quality_tag {
+                            QualityTag::Lossless => "LOSSLESS",
+                            QualityTag::Compressed => "COMPRESSED",
+                        })
+                    }),
+            )
             .child(Checkbox::new("bit-perfect").label("Bit-perfect").checked(state.bit_perfect).on_change(
                 cx.listener(|this, enabled: &bool, _, cx| this.send(Command::SetBitPerfect { enabled: *enabled }, cx)),
             ))

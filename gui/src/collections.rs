@@ -13,11 +13,12 @@ use omamusic_protocol::{Command, Track};
 
 use crate::filters::{FilterEvent, Filters};
 use crate::grid;
+use crate::motion;
 use crate::shell::Back;
 use crate::songs::{Group, albums, artists};
 use crate::store::{self, Changed, Store};
 use crate::track_list::{Rows, TrackList};
-use crate::widgets::{ConfirmButton, count, cover, empty, header, play_buttons, summary};
+use crate::widgets::{ConfirmButton, count, cover, display, empty, header, play_buttons, summary};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Source {
@@ -43,6 +44,8 @@ pub struct CollectionPage {
     name: Entity<InputState>,
     entries: Vec<Entry>,
     open: Option<String>,
+    /// Counts moves between the grid and an entry, to start each one's motion.
+    turn: usize,
     list: Entity<TrackList>,
     /// Keeps the grid where it was while one entry is open.
     scroll: UniformListScrollHandle,
@@ -87,6 +90,7 @@ impl CollectionPage {
             name,
             entries: Vec::new(),
             open: None,
+            turn: 0,
             list,
             scroll: UniformListScrollHandle::new(),
             beside,
@@ -187,6 +191,7 @@ impl CollectionPage {
 
     fn open_entry(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
         self.open = Some(key);
+        self.turn += 1;
         self.show_open(true, cx);
         self.take_focus(window, cx);
         cx.notify();
@@ -194,6 +199,7 @@ impl CollectionPage {
 
     fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open = None;
+        self.turn += 1;
         self.take_focus(window, cx);
         cx.notify();
     }
@@ -313,7 +319,7 @@ impl CollectionPage {
                 v_flex()
                     .min_w_0()
                     .gap_2()
-                    .child(div().truncate().text_2xl().font_weight(FontWeight::BOLD).child(entry.title.clone()))
+                    .child(display().truncate().text_3xl().child(entry.title.clone()))
                     .child(div().truncate().text_sm().text_color(muted).child(detail))
                     .child(h_flex().gap_2().children(play_buttons(&self.store, &self.list, cx)).children(delete)),
             );
@@ -357,6 +363,6 @@ impl Render for CollectionPage {
                     cx.propagate();
                 }
             }))
-            .child(body)
+            .child(motion::page(("collection", self.turn), body))
     }
 }

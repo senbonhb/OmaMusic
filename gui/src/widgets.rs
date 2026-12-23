@@ -12,6 +12,7 @@ use gpui_kit::*;
 use omamusic_protocol::{Command, Track};
 
 use crate::store::{self, Store};
+use crate::theme;
 use crate::track_list::TrackList;
 
 pub fn format_time(ms: Option<u64>) -> String {
@@ -73,6 +74,11 @@ pub fn empty(text: impl Into<SharedString>, cx: &App) -> Div {
     h_flex().size_full().justify_center().p_4().text_color(cx.theme().muted_foreground).child(text.into())
 }
 
+/// Text set as a title.
+pub fn display() -> Div {
+    div().font_family(theme::DISPLAY).font_weight(FontWeight::BOLD)
+}
+
 /// A page's title, with room for its filters or buttons at the other end.
 pub fn header(title: impl IntoElement) -> Div {
     h_flex()
@@ -81,7 +87,7 @@ pub fn header(title: impl IntoElement) -> Div {
         .gap_3()
         .px_4()
         .py_3()
-        .child(div().min_w_0().truncate().text_xl().font_weight(FontWeight::BOLD).child(title))
+        .child(display().min_w_0().truncate().text_2xl().child(title))
 }
 
 /// Play and Shuffle for the tracks of a list, read when clicked.

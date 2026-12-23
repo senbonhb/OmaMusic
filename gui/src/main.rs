@@ -2,14 +2,18 @@
 
 extern crate gpui_kit as gpui;
 
+mod backdrop;
 mod collections;
 mod daemon;
 mod discover;
 mod filters;
 mod folders;
 mod grid;
+mod instance;
+mod intro;
 mod library;
 mod lyrics;
+mod motion;
 mod now_playing;
 mod player_bar;
 mod queue;
@@ -31,26 +35,43 @@ fn main() {
         }
         return;
     }
-    application().with_assets(gpui_kit::assets::AllAssets).run(|cx| {
+    let Some(asks) = instance::claim() else { return };
+    let app = application().with_assets(gpui_kit::assets::AllAssets);
+    // Closing the window keeps the program, so it can show again; the tray's Quit ends it.
+    app.with_quit_mode(QuitMode::Explicit).run(move |cx| {
         gpui_kit::init(cx);
         theme::apply(cx);
         shell::bind_keys(cx);
-        // Closing the window ends this program; the daemon goes on playing.
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
-                cx.quit();
+        let store = cx.new(store::Store::new);
+        open_window(&store, cx);
+        cx.spawn(async move |cx| {
+            while asks.recv().await.is_ok() {
+                cx.update(|cx| match cx.windows().first() {
+                    Some(window) => {
+                        let _ = window.update(cx, |_, window, _| window.activate_window());
+                    }
+                    None => open_window(&store, cx),
+                });
             }
         })
         .detach();
-
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::centered(None, size(px(1100.), px(720.)), cx)),
-            window_min_size: Some(size(px(720.), px(480.))),
-            titlebar: Some(TitlebarOptions { title: Some("OmaMusic".into()), ..Default::default() }),
-            app_id: Some("omamusic-trial".into()),
-            ..Default::default()
-        };
-        gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| shell::Shell::new(window, cx)))
-            .detach_and_log_err(cx);
     });
+}
+
+fn open_window(store: &Entity<store::Store>, cx: &mut App) {
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::centered(None, size(px(1100.), px(720.)), cx)),
+        window_min_size: Some(size(px(720.), px(480.))),
+        titlebar: Some(TitlebarOptions { title: Some("OmaMusic".into()), ..Default::default() }),
+        app_id: Some("omamusic-trial".into()),
+        ..Default::default()
+    };
+    let store = store.clone();
+    gpui_kit::open_window(options, cx, move |window, cx| {
+        let shell = cx.new(|cx| shell::Shell::new(&store, window, cx));
+        // The pages are new: tell them what is already known.
+        store.update(cx, |store, cx| store.announce(cx));
+        shell
+    })
+    .detach_and_log_err(cx);
 }

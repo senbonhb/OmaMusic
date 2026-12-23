@@ -5190,6 +5190,7 @@ dependencies = [
  "async-channel",
  "fastrand",
  "gpui-kit",
+ "image",
  "omamusic-protocol",
  "omamusicd",
  "serde_json",

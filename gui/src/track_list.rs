@@ -12,6 +12,7 @@ use omamusic_protocol::{Command, PlaybackState, Track};
 use crate::shell::{PlaySelected, RemoveSelected};
 use crate::songs::same_song;
 use crate::store::{self, Changed, Store};
+use crate::theme;
 use crate::widgets::{album_of, artist_of, cover, format_time};
 
 /// What a list is, which decides what its rows can do.
@@ -192,7 +193,9 @@ impl TableDelegate for Tracks {
             (0, _) => {
                 let number = track.track_no.filter(|no| self.kind == Rows::Album && *no > 0);
                 div()
+                    .text_sm()
                     .text_color(muted)
+                    .font_features(theme::figures())
                     .child(number.map_or(row_ix + 1, |no| no as usize).to_string())
                     .into_any_element()
             }
@@ -207,7 +210,8 @@ impl TableDelegate for Tracks {
                         .child(
                             div()
                                 .truncate()
-                                .when(current, |this| this.font_weight(FontWeight::BOLD).text_color(accent))
+                                .font_weight(FontWeight::MEDIUM)
+                                .when(current, |this| this.font_weight(FontWeight::SEMIBOLD).text_color(accent))
                                 .child(track.title.clone()),
                         )
                         .child(div().truncate().text_xs().text_color(muted).child(if track.has_video {
@@ -219,7 +223,8 @@ impl TableDelegate for Tracks {
                 .into_any_element(),
             (2, true) => div().truncate().text_color(muted).child(album_of(track)).into_any_element(),
             (2, false) | (3, true) => {
-                div().w_full().text_right().text_color(muted).child(format_time(track.duration_ms)).into_any_element()
+                let time = div().w_full().text_right().text_sm().text_color(muted).font_features(theme::figures());
+                time.child(format_time(track.duration_ms)).into_any_element()
             }
             _ => self.buttons(row_ix, track),
         }

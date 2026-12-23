@@ -14,10 +14,12 @@ use gpui_kit::*;
 use omamusic_protocol::{Command, DiscoverStatus, Download, DownloadState, Folder, RemoteFile};
 
 use crate::grid;
+use crate::motion;
 use crate::settings;
 use crate::shell::{ARROWS, Back};
 use crate::store::{self, Changed, Store};
-use crate::widgets::{count, empty, format_time, header};
+use crate::theme;
+use crate::widgets::{count, display, empty, format_time, header};
 
 const ROW: Pixels = px(48.);
 
@@ -109,6 +111,7 @@ fn tile(name: &str, side: Pixels, round: bool, cx: &App) -> AnyElement {
             linear_color_stop(shade((hue + 50) % 360, 0.6, 0.18), 1.),
         ))
         .text_3xl()
+        .font_family(theme::DISPLAY)
         .font_weight(FontWeight::BOLD)
         .child(initials)
         .into_any_element()
@@ -332,26 +335,22 @@ impl DiscoverPage {
             Some(at) => {
                 let folder = &self.found[at];
                 let label = if folder.files.len() == 1 { "Download" } else { "Download all" };
-                let title = h_flex()
-                    .flex_none()
-                    .justify_between()
-                    .gap_3()
-                    .px_4()
-                    .pb_2()
-                    .child(
-                        v_flex()
-                            .min_w_0()
-                            .child(div().truncate().text_xl().font_weight(FontWeight::BOLD).child(title_of(folder)))
-                            .child(
-                                div().truncate().text_sm().text_color(cx.theme().muted_foreground).child(about(folder)),
-                            ),
-                    )
-                    .child(
-                        self.download_button("download-opened", &folder.files)
-                            .primary()
-                            .icon(IconName::Download)
-                            .label(label),
-                    );
+                let title =
+                    h_flex()
+                        .flex_none()
+                        .justify_between()
+                        .gap_3()
+                        .px_4()
+                        .pb_2()
+                        .child(v_flex().min_w_0().child(display().truncate().text_2xl().child(title_of(folder))).child(
+                            div().truncate().text_sm().text_color(cx.theme().muted_foreground).child(about(folder)),
+                        ))
+                        .child(
+                            self.download_button("download-opened", &folder.files)
+                                .primary()
+                                .icon(IconName::Download)
+                                .label(label),
+                        );
                 let lines = (0..folder.files.len()).map(|file| Line { folder: at, file: Some(file) }).collect();
                 v_flex().size_full().child(title).child(div().flex_1().min_h_0().child(self.rows(lines, cx)))
             }
@@ -367,6 +366,8 @@ impl DiscoverPage {
                 v_flex().size_full().child(div().size_full().child(self.rows(lines, cx)))
             }
         };
+        // Opening a folder, and coming back, each rise into place.
+        let body = motion::page(("found", opened.map_or(0, |at| at + 1)), body);
         column.child(bar).child(div().flex_1().min_h_0().child(body))
     }
 

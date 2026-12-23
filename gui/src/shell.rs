@@ -1,5 +1,7 @@
 //! The window: sidebar and page above the player bar, and the daemon's state.
 
+use std::time::Instant;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::sidebar::{Sidebar, SidebarGroup, SidebarMenu, SidebarMenuItem};
@@ -11,10 +13,13 @@ use omamusic_protocol::{Command, PlaybackState};
 use crate::collections::{CollectionPage, Source};
 use crate::discover::DiscoverPage;
 use crate::folders::FoldersPage;
+use crate::intro;
 use crate::library::LibraryPage;
+use crate::motion;
 use crate::now_playing::{Close, NowPlaying};
 use crate::queue::QueuePage;
 use crate::store::{self, Changed, Store};
+use crate::widgets::display;
 
 actions!(omamusic, [Toggle, Previous, Next, SeekBack, SeekForward, PlaySelected, RemoveSelected, Search, Back]);
 
@@ -57,6 +62,22 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys(pages.into_iter().enumerate().map(|(at, keys)| KeyBinding::new(keys, OpenPage(at), Some(CONTEXT))));
 }
 
+/// The page a closed window was on.
+#[derive(Default)]
+struct LastPage(usize);
+impl Global for LastPage {}
+
+/// The opening has played: once for each run of the program.
+struct Opened;
+impl Global for Opened {}
+
+/// The opening wall, while it is on screen.
+struct Intro {
+    since: Instant,
+    leaving: bool,
+    focus: FocusHandle,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Library,
@@ -91,6 +112,15 @@ pub struct Shell {
     now_playing: Entity<NowPlaying>,
     /// Now Playing covers the pages, which keep their place underneath.
     now_open: bool,
+    /// Now Playing is on its way out, and the pages are under it already.
+    now_leaving: bool,
+    /// Now Playing has arrived, so the pages need not be drawn.
+    covered: bool,
+    /// Counts openings and closings, to start each one's motion.
+    now_turn: usize,
+    /// Counts changes of page.
+    turn: usize,
+    intro: Option<Intro>,
     pub(crate) seek: Entity<SliderState>,
     pub(crate) volume: Entity<SliderState>,
     /// The seek thumb follows the pointer, not the audio, while it is held.
@@ -102,8 +132,8 @@ pub struct Shell {
 }
 
 impl Shell {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let store = cx.new(Store::new);
+    pub fn new(store: &Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let store = store.clone();
         let library = cx.new(|cx| LibraryPage::new(&store, SIDEBAR, window, cx));
         let mut collection =
             |source, cx: &mut Context<Self>| cx.new(|cx| CollectionPage::new(source, &store, SIDEBAR, window, cx));
@@ -145,11 +175,20 @@ impl Shell {
             }),
         ];
 
-        // The table has the keys from the start, so arrows and Enter work without a click.
-        library.focus_handle(cx).focus(window, cx);
-        Self {
+        let intro = (!cx.has_global::<Opened>() && !cx.reduce_motion()).then(|| {
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(intro::END).await;
+                let _ = this.update_in(cx, |this, window, cx| this.end_intro(window, cx));
+            })
+            .detach();
+            Intro { since: Instant::now(), leaving: false, focus: cx.focus_handle() }
+        });
+        cx.set_global(Opened);
+
+        let page = PAGES[cx.default_global::<LastPage>().0].0;
+        let mut this = Self {
             store,
-            page: Page::Library,
+            page,
             library,
             albums,
             artists,
@@ -159,13 +198,40 @@ impl Shell {
             folders,
             now_playing,
             now_open: false,
+            now_leaving: false,
+            covered: false,
+            now_turn: 0,
+            turn: 0,
+            intro,
             seek,
             volume,
             dragging: false,
             sought: (0, None),
             focus: cx.focus_handle(),
             _subscriptions: subscriptions,
+        };
+        // The page has the keys from the start, so arrows and Enter work without a click.
+        match &this.intro {
+            Some(intro) => intro.focus.clone().focus(window, cx),
+            None => this.take_focus(window, cx),
         }
+        this
+    }
+
+    /// The wall starts to fade, whether it has finished or was skipped.
+    fn end_intro(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(intro) = self.intro.as_mut().filter(|intro| !intro.leaving) else { return };
+        intro.leaving = true;
+        self.take_focus(window, cx);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(intro::LEAVE).await;
+            let _ = this.update(cx, |this, cx| {
+                this.intro = None;
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     fn set_sliders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -200,9 +266,13 @@ impl Shell {
     }
 
     fn open(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page != page {
+            self.turn += 1;
+        }
         self.page = page;
-        self.now_open = false;
-        self.now_playing.update(cx, |now, cx| now.set_open(false, cx));
+        let at = PAGES.iter().position(|entry| entry.0 == page).unwrap_or_default();
+        cx.set_global(LastPage(at));
+        self.close_now_playing(cx);
         self.take_focus(window, cx);
         cx.notify();
     }
@@ -225,8 +295,42 @@ impl Shell {
         focus.focus(window, cx);
     }
 
+    fn close_now_playing(&mut self, cx: &mut Context<Self>) {
+        if !self.now_open {
+            return;
+        }
+        self.now_open = false;
+        self.covered = false;
+        self.now_leaving = true;
+        self.after_layer(cx, |this, cx| {
+            this.now_leaving = false;
+            this.now_playing.update(cx, |now, cx| now.set_open(false, cx));
+        });
+    }
+
+    /// Runs `then` once Now Playing has finished moving, unless it has turned round since.
+    fn after_layer(&mut self, cx: &mut Context<Self>, then: impl FnOnce(&mut Self, &mut Context<Self>) + 'static) {
+        self.now_turn += 1;
+        let turn = self.now_turn;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(motion::LAYER).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.now_turn == turn {
+                    then(this, cx);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(crate) fn open_now_playing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.now_open {
+            return;
+        }
         self.now_open = true;
+        self.now_leaving = false;
+        self.after_layer(cx, |this, _| this.covered = true);
         self.now_playing.update(cx, |now, cx| now.set_open(true, cx));
         self.take_focus(window, cx);
         cx.notify();
@@ -262,7 +366,7 @@ impl Shell {
         let scanning = self.store.read(cx).state.scanning;
         Sidebar::new("sidebar")
             .w(SIDEBAR)
-            .header(div().px_2().font_weight(FontWeight::BOLD).child("OmaMusic"))
+            .header(display().px_2().text_lg().child("OmaMusic"))
             .child(SidebarGroup::new("Music").child(SidebarMenu::new().children(items)))
             .footer(div().px_2().text_xs().text_color(cx.theme().muted_foreground).child(if scanning {
                 "Scanning…"
@@ -292,29 +396,76 @@ impl Shell {
     }
 }
 
-impl Render for Shell {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let page = match self.page {
-            Page::Library => self.library.clone().into_any_element(),
-            Page::Albums => self.albums.clone().into_any_element(),
-            Page::Artists => self.artists.clone().into_any_element(),
-            Page::Playlists => self.playlists.clone().into_any_element(),
-            Page::Queue => self.queue.clone().into_any_element(),
-            Page::Discover => self.discover.clone().into_any_element(),
-            Page::Folders => self.folders.clone().into_any_element(),
-        };
-        let middle = if self.now_open {
-            div().flex_1().min_h_0().child(self.now_playing.clone())
-        } else {
+impl Shell {
+    /// The pages, with Now Playing over them when it is open.
+    fn middle(&mut self, cx: &mut Context<Self>) -> Div {
+        let under = (!(self.now_open && self.covered)).then(|| {
+            let page = match self.page {
+                Page::Library => self.library.clone().into_any_element(),
+                Page::Albums => self.albums.clone().into_any_element(),
+                Page::Artists => self.artists.clone().into_any_element(),
+                Page::Playlists => self.playlists.clone().into_any_element(),
+                Page::Queue => self.queue.clone().into_any_element(),
+                Page::Discover => self.discover.clone().into_any_element(),
+                Page::Folders => self.folders.clone().into_any_element(),
+            };
             h_flex()
-                .flex_1()
-                .min_h_0()
+                .size_full()
                 .items_stretch()
                 .child(self.sidebar(cx))
-                .child(div().flex_1().min_w_0().child(page))
+                .child(div().flex_1().min_w_0().overflow_hidden().child(motion::page(("page", self.turn), page)))
+        });
+        let over = (self.now_open || self.now_leaving).then(|| {
+            let closing = !self.now_open;
+            let animation = Animation::new(motion::LAYER).with_easing(ease_out_quint());
+            div().absolute().top_0().left_0().size_full().occlude().child(self.now_playing.clone()).with_animation(
+                ("now", self.now_turn),
+                animation,
+                move |layer, t| {
+                    // Once it has arrived the count moves on only when it closes.
+                    let t = if closing { 1. - t } else { t };
+                    layer.top(px(32. * (1. - t))).opacity(t)
+                },
+            )
+        });
+        div().flex_1().min_h_0().relative().overflow_hidden().children(under).children(over)
+    }
+}
+
+impl Render for Shell {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let wall = self.intro.as_ref().map(|intro| {
+            let since = intro.since;
+            let paint = move |area, _, window: &mut Window, _: &mut App| intro::paint(area, since.elapsed(), window);
+            (intro.leaving, intro.focus.clone(), canvas(|_, _, _| (), paint).size_full())
+        });
+        let wall = match wall {
+            // Only the wall, so no key or click reaches what is behind it.
+            Some((false, focus, wall)) => {
+                window.request_animation_frame();
+                return div()
+                    .id("intro")
+                    .size_full()
+                    .track_focus(&focus)
+                    .on_key_down(cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.end_intro(window, cx);
+                    }))
+                    .on_click(cx.listener(|this, _, window, cx| this.end_intro(window, cx)))
+                    .child(wall)
+                    .into_any_element();
+            }
+            Some((true, _, wall)) => {
+                let fade = Animation::new(intro::LEAVE).with_easing(ease_out_quint());
+                let over = div().absolute().top_0().left_0().size_full().child(wall);
+                Some(over.with_animation("intro-leaving", fade, |over, t| over.opacity(1. - t)))
+            }
+            None => None,
         };
+        let notice = self.notice(cx).map(|notice| motion::appear("notice", notice));
 
         v_flex()
+            .relative()
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
@@ -327,8 +478,10 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &SeekForward, _, cx| this.seek_by(true, cx)))
             .on_action(cx.listener(|this, _: &Search, window, cx| this.search(window, cx)))
             .on_action(cx.listener(|this, &OpenPage(at): &OpenPage, window, cx| this.open(PAGES[at].0, window, cx)))
-            .children(self.notice(cx))
-            .child(middle)
-            .child(self.bar(cx))
+            .children(notice)
+            .child(self.middle(cx))
+            .child(self.bar(window, cx))
+            .children(wall)
+            .into_any_element()
     }
 }

@@ -11,7 +11,8 @@ cargo run --release                                              # terminal 2
 ```
 
 A debug build (`cargo run` alone) starts the service itself, but scans large libraries slowly.
-It reads your real library. Closing the window leaves the music playing.
+It reads your real library. Closing the window leaves the music playing and the program ready:
+run it again to get the window back, and use the tray's Quit to end it.
 
 ## What to try
 
@@ -24,7 +25,9 @@ It reads your real library. Closing the window leaves the music playing.
 | Queue | Double click to jump, ✕ or Delete to remove |
 | Folders | Add folder (the system's picker), Rescan, Remove, import a link |
 | Discover | The switch, a search, List and Grid, download, cancel, share from a FLAC row |
-| Now Playing | Click the song in the bottom bar: Up next, Lyrics, Open video |
+| Opening | The wall of blocks, once per run; any key or click skips it |
+| Now Playing | Click the song in the bottom bar: blurred artwork, Up next, Lyrics, Open video |
+| Lyrics | The sung line grows and stays centred; click a line to jump; scroll away and it returns |
 | Window | Resize it, down to 720 × 480 |
 
 ## Different from the current app
@@ -32,5 +35,10 @@ It reads your real library. Closing the window leaves the music playing.
 - Playlists have their own page instead of a place in the sidebar.
 - The queue is a page, not a panel.
 - A video opens in the system's player, with the song paused. There is no theater mode.
-- Not carried over yet: the intro animation, the quality badge in the bottom bar, hiding to the
-  tray on close and showing the same window again.
+- The tray and the Omarchy bar still open the released app, not this trial.
+
+## Look and motion
+
+Text is [Inter](https://rsms.me/inter/) 4.1, bundled in `assets/fonts` under the SIL Open Font
+License. Pages, Now Playing, cover changes and lyrics are animated; all of it stops when the
+system asks for reduced motion.

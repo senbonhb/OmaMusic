@@ -33,6 +33,6 @@ pub fn card(
         .hover(|style| style.opacity(0.85))
         .focus_visible(move |style| style.bg(focused))
         .child(picture)
-        .child(div().truncate().text_sm().child(title))
+        .child(div().truncate().pt_1().text_sm().font_weight(FontWeight::SEMIBOLD).child(title))
         .child(div().truncate().text_xs().text_color(muted).child(line))
 }

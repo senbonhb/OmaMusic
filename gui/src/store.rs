@@ -68,6 +68,12 @@ impl Store {
         cx.notify();
     }
 
+    /// Says it all again, for a window that opened after it was first said.
+    pub fn announce(&mut self, cx: &mut Context<Self>) {
+        cx.emit(Changed::Library);
+        cx.emit(Changed::Player);
+    }
+
     fn load_library(&mut self, cx: &mut Context<Self>) {
         let reply = self.ask(Command::Library, cx);
         cx.spawn(async move |this, cx| {
