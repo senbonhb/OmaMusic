@@ -8,7 +8,6 @@
 - Tests no longer read the real Soulseek account file.
 
 ### Changed
-- The audio service can be built for Windows and macOS. Neither is supported yet.
 - The README is shorter; install and usage instructions are in `docs/`.
 - Added CI, contributing notes, issue templates and written rules for branches and versions.
 

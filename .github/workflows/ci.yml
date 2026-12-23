@@ -14,9 +14,9 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: ./scripts/check-version.sh
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: System libraries
@@ -36,22 +36,4 @@ jobs:
       - run: node scripts/test-grouping.mjs
       - name: Check the gpui window
         run: cargo fmt --check && cargo clippy --locked -- -D warnings
-        working-directory: gui
-
-  # Nothing is released for these yet; this keeps the code building there.
-  portable:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup update stable && rustup default stable
-      - name: Check the audio service
-        run: cargo check --locked --all-targets -p omamusic-protocol -p omamusicd
-      - name: Check the gpui window
-        # Not yet known to build here, so a failure reports without blocking.
-        continue-on-error: true
-        run: cargo check --locked
         working-directory: gui

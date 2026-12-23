@@ -1,64 +1,84 @@
-//! The window: the track table above the player bar.
+//! The window: sidebar and page above the player bar, and the daemon's state.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
-use gpui_kit::component::table::{DataTable, TableEvent, TableState};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, h_flex, v_flex};
+use gpui_kit::component::sidebar::{Sidebar, SidebarGroup, SidebarMenu, SidebarMenuItem};
+use gpui_kit::component::slider::{SliderEvent, SliderState};
+use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
 use gpui_kit::*;
 use omamusic_protocol::{Command, PlaybackState, PlayerState};
 
 use crate::daemon::{self, Update};
-use crate::tracks::{Tracks, artist_of, cover, format_time};
+use crate::library::{self, LibraryPage};
 
-actions!(omamusic, [Toggle, Previous, Next, SeekBack, SeekForward, PlaySelected]);
+actions!(omamusic, [Toggle, Previous, Next, SeekBack, SeekForward, PlaySelected, Search]);
 
-const CONTEXT: &str = "Player";
+const CONTEXT: &str = "Shell";
 const SEEK_STEP_MS: u64 = 5_000;
+const SIDEBAR: Pixels = px(200.);
 
 pub fn bind_keys(cx: &mut App) {
-    // Bound for the table too: its own left and right would otherwise take the keys.
-    for context in [CONTEXT, "DataTable"] {
+    // Typing in the search field keeps these keys to itself. They are bound for the
+    // table too: its own left and right would otherwise take them.
+    for context in ["Shell && !Input", "DataTable"] {
         cx.bind_keys([
             KeyBinding::new("space", Toggle, Some(context)),
-            KeyBinding::new("ctrl-left", Previous, Some(context)),
-            KeyBinding::new("ctrl-right", Next, Some(context)),
             KeyBinding::new("left", SeekBack, Some(context)),
             KeyBinding::new("right", SeekForward, Some(context)),
+            KeyBinding::new("ctrl-left", Previous, Some(context)),
+            KeyBinding::new("ctrl-right", Next, Some(context)),
             KeyBinding::new("enter", PlaySelected, Some(context)),
+            KeyBinding::new("/", Search, Some(context)),
         ]);
     }
+    cx.bind_keys([KeyBinding::new("ctrl-f", Search, Some(CONTEXT))]);
 }
 
-pub struct Player {
-    state: PlayerState,
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    Library,
+    Albums,
+    Artists,
+    Playlists,
+    Queue,
+    Discover,
+    Folders,
+}
+
+const PAGES: [(Page, &str, IconName); 7] = [
+    (Page::Library, "Library", IconName::Music),
+    (Page::Albums, "Albums", IconName::DiscAlbum),
+    (Page::Artists, "Artists", IconName::MicVocal),
+    (Page::Playlists, "Playlists", IconName::ListMusic),
+    (Page::Queue, "Queue", IconName::ListPlus),
+    (Page::Discover, "Discover", IconName::Compass),
+    (Page::Folders, "Folders", IconName::Folder),
+];
+
+pub struct Shell {
+    pub(crate) state: PlayerState,
     connected: bool,
-    /// The library revision the table shows.
+    /// The library revision the page shows.
     library_rev: Option<u64>,
-    table: Entity<TableState<Tracks>>,
-    seek: Entity<SliderState>,
-    volume: Entity<SliderState>,
+    page: Page,
+    library: Entity<LibraryPage>,
+    pub(crate) seek: Entity<SliderState>,
+    pub(crate) volume: Entity<SliderState>,
     /// The seek thumb follows the pointer, not the audio, while it is held.
-    dragging: bool,
+    pub(crate) dragging: bool,
     problem: Option<String>,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
-impl Player {
+impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let table = cx.new(|cx| {
-            TableState::new(Tracks::default(), window, cx).col_selectable(false).col_movable(false).sortable(false)
-        });
+        let library = cx.new(|cx| LibraryPage::new(SIDEBAR, window, cx));
         let seek = cx.new(|_| SliderState::new().min(0.).max(1.));
         let volume = cx.new(|_| SliderState::new().min(0.).max(100.));
 
         let subscriptions = vec![
-            cx.subscribe(&table, |this: &mut Self, _, event, cx| {
-                if let TableEvent::DoubleClickedRow(row) = event {
-                    this.play_from(*row, cx);
-                }
+            cx.subscribe(&library, |this: &mut Self, _, library::Send(command), cx| {
+                this.send(command.clone(), cx);
             }),
             cx.subscribe(&seek, |this: &mut Self, _, event, cx| match event {
                 SliderEvent::Change(_) => {
@@ -88,33 +108,20 @@ impl Player {
         .detach();
 
         // The table has the keys from the start, so arrows and Enter work without a click.
-        table.focus_handle(cx).focus(window, cx);
-        let resized = cx.observe_window_bounds(window, |this: &mut Self, window, cx| this.fit_columns(window, cx));
-        let mut this = Self {
+        library.update(cx, |library, cx| library.focus_table(window, cx));
+        Self {
             state: PlayerState::default(),
             connected: false,
             library_rev: None,
-            table,
+            page: Page::Library,
+            library,
             seek,
             volume,
             dragging: false,
             problem: None,
             focus: cx.focus_handle(),
             _subscriptions: subscriptions,
-        };
-        this._subscriptions.push(resized);
-        this.fit_columns(window, cx);
-        this
-    }
-
-    fn fit_columns(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let width = window.viewport_size().width;
-        self.table.update(cx, |table, cx| {
-            if table.delegate().width != width {
-                table.delegate_mut().width = width;
-                table.refresh(cx);
-            }
-        });
+        }
     }
 
     fn apply(&mut self, update: Update, window: &mut Window, cx: &mut Context<Self>) {
@@ -141,16 +148,9 @@ impl Player {
                 }
                 self.volume.update(cx, |slider, cx| slider.set_value((state.volume * 100.).round(), window, cx));
 
-                let current = path(&state).filter(|_| state.state != PlaybackState::Stopped);
+                let current = state.track.as_ref().filter(|_| state.state != PlaybackState::Stopped);
                 let playing = state.state == PlaybackState::Playing;
-                self.table.update(cx, |table, cx| {
-                    let rows = table.delegate_mut();
-                    if rows.current != current || rows.playing != playing {
-                        rows.current = current;
-                        rows.playing = playing;
-                        cx.notify();
-                    }
-                });
+                self.library.update(cx, |library, cx| library.set_current(current, playing, cx));
 
                 if self.library_rev != Some(state.library_rev) {
                     self.library_rev = Some(state.library_rev);
@@ -170,11 +170,8 @@ impl Player {
             let _ = this.update(cx, |this, cx| {
                 match reply {
                     Ok(response) => {
-                        if let Some(library) = response.library {
-                            this.table.update(cx, |table, cx| {
-                                table.delegate_mut().rows = library.tracks;
-                                table.refresh(cx);
-                            });
+                        if let Some(data) = response.library {
+                            this.library.update(cx, |library, cx| library.set_library(data.tracks, cx));
                         }
                     }
                     Err(problem) => this.problem = Some(problem),
@@ -185,7 +182,7 @@ impl Player {
         .detach();
     }
 
-    fn send(&mut self, command: Command, cx: &mut Context<Self>) {
+    pub(crate) fn send(&mut self, command: Command, cx: &mut Context<Self>) {
         let reply = cx.background_executor().spawn(async move { daemon::request(&command) });
         cx.spawn(async move |this, cx| {
             // A refusal carries its reason; success clears the last one.
@@ -201,11 +198,6 @@ impl Player {
         .detach();
     }
 
-    fn play_from(&mut self, start: usize, cx: &mut Context<Self>) {
-        let ids = self.table.read(cx).delegate().rows.iter().map(|track| track.id).collect();
-        self.send(Command::PlayTracks { ids, start }, cx);
-    }
-
     fn seek_by(&mut self, forward: bool, cx: &mut Context<Self>) {
         if self.state.state == PlaybackState::Stopped {
             return;
@@ -215,99 +207,54 @@ impl Player {
         self.send(Command::Seek { position_ms }, cx);
     }
 
-    fn bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let track = self.state.track.as_ref();
-        let empty = self.state.queue.is_empty();
-        let playing = self.state.state == PlaybackState::Playing;
-        let position =
-            if self.dragging { (self.seek.read(cx).value().end() * 1000.) as u64 } else { self.state.position_ms };
-        let muted = cx.theme().muted_foreground;
+    fn open(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        self.page = page;
+        match page {
+            Page::Library => self.library.update(cx, |library, cx| library.focus_table(window, cx)),
+            // Keeps the player's keys working on a page with nothing to focus.
+            _ => self.focus.focus(window, cx),
+        }
+        cx.notify();
+    }
 
-        let now = h_flex().w_1_4().min_w_0().gap_3().child(cover(track, px(48.), cx)).child(
-            v_flex()
-                .min_w_0()
-                .text_sm()
-                .child(
-                    div()
-                        .truncate()
-                        .child(track.map_or_else(|| "Nothing playing".to_string(), |track| track.title.clone())),
-                )
-                .child(div().truncate().text_xs().text_color(muted).child(track.map(artist_of).unwrap_or_default())),
-        );
+    fn search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open(Page::Library, window, cx);
+        self.library.update(cx, |library, cx| library.focus_search(window, cx));
+    }
 
-        let controls = h_flex()
-            .justify_center()
-            .gap_2()
-            .child(
-                Button::new("previous")
-                    .ghost()
-                    .icon(IconName::SkipBack)
-                    .tooltip("Previous (Ctrl+←)")
-                    .disabled(empty)
-                    .on_click(cx.listener(|this, _, _, cx| this.send(Command::Prev, cx))),
-            )
-            .child(
-                Button::new("toggle")
-                    .primary()
-                    .icon(if playing { IconName::Pause } else { IconName::Play })
-                    .tooltip(if playing { "Pause (Space)" } else { "Play (Space)" })
-                    .disabled(empty)
-                    .on_click(cx.listener(|this, _, _, cx| this.send(Command::Toggle, cx))),
-            )
-            .child(
-                Button::new("next")
-                    .ghost()
-                    .icon(IconName::SkipForward)
-                    .tooltip("Next (Ctrl+→)")
-                    .disabled(empty)
-                    .on_click(cx.listener(|this, _, _, cx| this.send(Command::Next, cx))),
-            );
-
-        let seek = h_flex()
-            .gap_3()
-            .text_xs()
-            .text_color(muted)
-            .child(format_time(Some(position)))
-            .child(
-                div().flex_1().child(
-                    Slider::new(&self.seek)
-                        .accessibility_label("Seek")
-                        .disabled(self.state.state == PlaybackState::Stopped),
-                ),
-            )
-            .child(format_time(track.and_then(|track| track.duration_ms)));
-
-        let side = h_flex()
-            .pr_2()
-            .w_1_4()
-            .justify_end()
-            .gap_3()
-            .child(Checkbox::new("bit-perfect").label("Bit-perfect").checked(self.state.bit_perfect).on_change(
-                cx.listener(|this, enabled: &bool, _, cx| this.send(Command::SetBitPerfect { enabled: *enabled }, cx)),
-            ))
-            .child(Icon::new(IconName::Volume2).text_color(muted))
-            .child(
-                div()
-                    .w_24()
-                    .child(Slider::new(&self.volume).accessibility_label("Volume").disabled(self.state.bit_perfect)),
-            );
-
-        h_flex()
-            .flex_none()
-            .p_3()
-            .gap_4()
-            .border_t_1()
-            .border_color(cx.theme().border)
-            .child(now)
-            .child(v_flex().flex_1().gap_1().child(controls).child(seek))
-            .child(side)
+    fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let items = PAGES.map(|(page, label, icon)| {
+            SidebarMenuItem::new(label)
+                .icon(Icon::new(icon))
+                .active(self.page == page)
+                .on_click(cx.listener(move |this, _, window, cx| this.open(page, window, cx)))
+        });
+        Sidebar::new("sidebar")
+            .w(SIDEBAR)
+            .header(div().px_2().font_weight(FontWeight::BOLD).child("OmaMusic"))
+            .child(SidebarGroup::new("Music").child(SidebarMenu::new().children(items)))
+            .footer(div().px_2().text_xs().text_color(cx.theme().muted_foreground).child(if self.state.scanning {
+                "Scanning…"
+            } else {
+                ""
+            }))
     }
 }
 
-impl Render for Player {
+impl Render for Shell {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let problem = self.problem.clone().or_else(|| self.state.error.clone());
         let status = if self.connected { problem } else { Some("Connecting to the audio daemon…".into()) };
+
+        let page = match self.page {
+            Page::Library => self.library.clone().into_any_element(),
+            _ => h_flex()
+                .size_full()
+                .justify_center()
+                .text_color(cx.theme().muted_foreground)
+                .child("Not built yet. Use the current app for this.")
+                .into_any_element(),
+        };
 
         v_flex()
             .size_full()
@@ -320,9 +267,10 @@ impl Render for Player {
             .on_action(cx.listener(|this, _: &Next, _, cx| this.send(Command::Next, cx)))
             .on_action(cx.listener(|this, _: &SeekBack, _, cx| this.seek_by(false, cx)))
             .on_action(cx.listener(|this, _: &SeekForward, _, cx| this.seek_by(true, cx)))
+            .on_action(cx.listener(|this, _: &Search, window, cx| this.search(window, cx)))
             .on_action(cx.listener(|this, _: &PlaySelected, _, cx| {
-                if let Some(row) = this.table.read(cx).selected_row() {
-                    this.play_from(row, cx);
+                if this.page == Page::Library {
+                    this.library.update(cx, |library, cx| library.play_selected(cx));
                 }
             }))
             .children(
@@ -331,10 +279,12 @@ impl Render for Player {
                 }),
             )
             .child(
-                div()
+                h_flex()
                     .flex_1()
                     .min_h_0()
-                    .child(DataTable::new(&self.table).with_size(Size::Size(px(48.))).bordered(false)),
+                    .items_stretch()
+                    .child(self.sidebar(cx))
+                    .child(div().flex_1().min_w_0().child(page)),
             )
             .child(self.bar(cx))
     }

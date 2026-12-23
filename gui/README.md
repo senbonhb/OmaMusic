@@ -1,7 +1,7 @@
-# Trial window (gpui-kit)
+# The 3.0 window (gpui-kit)
 
-Phase 2 of [the roadmap](../docs/ROADMAP.md): a go or no-go check of gpui-kit against the real
-audio service. It is not part of releases or CI. Needs Rust 1.100+ and a working Vulkan driver.
+The rebuild from [the roadmap](../docs/ROADMAP.md), page by page. It is checked by CI but not yet
+released. Needs Rust 1.100+ and a working Vulkan driver.
 
 Quit an installed OmaMusic first (tray menu or bar dropdown), then from this folder:
 
@@ -13,8 +13,9 @@ cargo run --release                                              # terminal 2
 A debug build (`cargo run` alone) starts the service itself, but scans large libraries slowly.
 It reads your real library. Closing the window leaves the music playing.
 
-Try: double click and Enter on a row, arrows and End, Space, Ctrl+Left and Right, Left and Right,
-dragging the seek and volume sliders, Bit-perfect, and resizing the window.
+Try: double click and Enter on a row, the add to queue button, search (`/` or Ctrl+F, Esc
+clears), All, Video and FLAC, Play and Shuffle, Space, the arrow keys, the seek and volume
+sliders, Bit-perfect, and resizing the window.
 
-In the trial: track table, cover art and the player bar. Not in it: sidebar, search, albums,
-artists, playlists, queue, lyrics, imports, Discover and video.
+Built: the sidebar, the Library page and the player bar. Not yet: albums, artists, playlists,
+queue, Discover, folders, Now Playing, lyrics and imports.

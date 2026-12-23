@@ -5188,6 +5188,7 @@ name = "omamusic-gui"
 version = "0.0.0"
 dependencies = [
  "async-channel",
+ "fastrand",
  "gpui-kit",
  "omamusic-protocol",
  "omamusicd",

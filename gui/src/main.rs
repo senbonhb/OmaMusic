@@ -1,9 +1,12 @@
-//! Trial window for 3.0: a gpui-kit client of `omamusicd`, see docs/ROADMAP.md.
+//! The 3.0 window: a gpui-kit client of `omamusicd`, see docs/ROADMAP.md.
 
 extern crate gpui_kit as gpui;
 
 mod daemon;
-mod player;
+mod library;
+mod player_bar;
+mod shell;
+mod songs;
 mod tracks;
 
 use gpui_kit::component::{Theme, ThemeMode};
@@ -20,7 +23,7 @@ fn main() {
     application().with_assets(gpui_kit::assets::AllAssets).run(|cx| {
         gpui_kit::init(cx);
         Theme::change(ThemeMode::Dark, None, cx);
-        player::bind_keys(cx);
+        shell::bind_keys(cx);
         // Closing the window ends this program; the daemon goes on playing.
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
@@ -36,7 +39,7 @@ fn main() {
             app_id: Some("omamusic-trial".into()),
             ..Default::default()
         };
-        gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| player::Player::new(window, cx)))
+        gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| shell::Shell::new(window, cx)))
             .detach_and_log_err(cx);
     });
 }
