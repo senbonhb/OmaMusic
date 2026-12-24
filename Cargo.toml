@@ -4,7 +4,7 @@ members = ["daemon", "gui", "protocol"]
 exclude = ["vendor/cpal"]
 
 [workspace.package]
-version = "3.0.0-beta.1"
+version = "3.0.0"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-only"

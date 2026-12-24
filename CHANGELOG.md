@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.0.0-beta.1
+## 3.0.0
 
 A new window, built with [gpui-kit](https://github.com/longbridge/gpui-kit). Quit OmaMusic before
 upgrading; your library, playlists and settings are kept.

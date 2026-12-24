@@ -4,7 +4,7 @@
 # No GPU driver is listed on purpose. Update the system first (`pacman -Syu`), so the
 # dependencies are not installed on top of older graphics libraries.
 pkgname=omamusic
-pkgver=2.0.2
+pkgver=3.0.0
 pkgrel=1
 _tag=v$pkgver
 pkgdesc="Local lossless music player"

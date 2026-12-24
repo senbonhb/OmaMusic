@@ -5194,7 +5194,7 @@ dependencies = [
 
 [[package]]
 name = "omamusic"
-version = "3.0.0-beta.1"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -5210,7 +5210,7 @@ dependencies = [
 
 [[package]]
 name = "omamusic-protocol"
-version = "3.0.0-beta.1"
+version = "3.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5219,7 +5219,7 @@ dependencies = [
 
 [[package]]
 name = "omamusicd"
-version = "3.0.0-beta.1"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "async-io",
