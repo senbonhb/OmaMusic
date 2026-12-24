@@ -51,19 +51,32 @@ pub fn tell(command: &Command) -> Result<Option<String>, String> {
     let mut reply = String::new();
     BufReader::new(stream).read_line(&mut reply).map_err(|e| e.to_string())?;
     let outcome: Outcome = serde_json::from_str(&reply).map_err(|e| format!("bad reply from the audio daemon: {e}"))?;
-    Ok(outcome.message)
+    Ok(outcome.message.map(|message| {
+        // An older daemon, still running from before, answers a newer command this way.
+        if message.starts_with("bad request: unknown variant") {
+            "The audio service that is running is older than this window. Choose Quit OmaMusic in its \
+             tray menu, then start this again."
+                .into()
+        } else {
+            message
+        }
+    }))
 }
 
 /// Detached, so it outlives the window.
 fn spawn_daemon() {
     let exe = std::env::current_exe().ok();
-    // Debug builds re-run themselves, so the daemon is never missing or stale.
-    let (program, args, stderr) = match exe {
-        Some(exe) if cfg!(debug_assertions) => (exe, &[DAEMON_FLAG][..], Stdio::inherit()),
-        exe => {
-            let sibling = exe.map(|exe| omamusic_protocol::sibling(&exe, "omamusicd"));
-            (sibling.filter(|p| p.is_file()).unwrap_or_else(|| "omamusicd".into()), &[][..], Stdio::null())
-        }
+    // A package puts the daemon beside the window. Without one there, and in debug builds, the
+    // window runs itself as the daemon: an older `omamusicd` on the PATH would not know it.
+    let sibling = exe
+        .as_deref()
+        .filter(|_| !cfg!(debug_assertions))
+        .map(|exe| omamusic_protocol::sibling(exe, "omamusicd"))
+        .filter(|path| path.is_file());
+    let (program, args, stderr) = match (sibling, exe) {
+        (Some(daemon), _) => (daemon, &[][..], Stdio::null()),
+        (None, Some(exe)) => (exe, &[DAEMON_FLAG][..], Stdio::inherit()),
+        (None, None) => ("omamusicd".into(), &[][..], Stdio::null()),
     };
     let mut command = std::process::Command::new(&program);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(stderr);

@@ -15,7 +15,12 @@ impl Library {
     /// Probes the stream, then adds tags and cover art.
     pub(super) fn read_track(&self, path: &Path) -> Result<Track> {
         let mut track = probe(path)?;
-        match lofty::read_from_path(path) {
+        // Goes by the content when the extension is unfamiliar, such as `.oga`.
+        let tags = lofty::probe::Probe::open(path).and_then(|probe| match probe.file_type() {
+            Some(_) => probe.read(),
+            None => probe.guess_file_type()?.read(),
+        });
+        match tags {
             Ok(file) => {
                 if let Some(tag) = file.primary_tag().or_else(|| file.first_tag()) {
                     let text = |v: Option<std::borrow::Cow<'_, str>>| {

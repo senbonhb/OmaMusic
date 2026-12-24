@@ -1,17 +1,18 @@
 # The 3.0 window (gpui-kit)
 
 The rebuild from [the roadmap](../docs/ROADMAP.md), page by page. It is checked by CI but not yet
-released. Needs Rust 1.100+ and a working Vulkan driver (without one it says so and exits).
+released. Needs Rust 1.100+, `cmake` and a working Vulkan driver (without the driver it says so and
+exits).
 
-Quit an installed OmaMusic first (tray menu or bar dropdown), then from this folder:
+Quit an installed OmaMusic first (tray menu or bar dropdown), or the window talks to its older
+audio service. Then, from this folder:
 
 ```bash
-cargo run --release --manifest-path ../Cargo.toml -p omamusicd   # terminal 1
-cargo run --release                                              # terminal 2
+cargo run --release
 ```
 
-A debug build (`cargo run` alone) starts the service itself, but scans large libraries slowly.
-It reads your real library. Closing the window leaves the music playing and the program ready:
+The window starts its own audio service. A debug build (`cargo run`) does too, but scans large
+libraries slowly. It reads your real library. Closing the window leaves the music playing and the program ready:
 run it again to get the window back, and use the tray's Quit to end it.
 
 ## What to try
@@ -19,10 +20,11 @@ run it again to get the window back, and use the tray's Quit to end it.
 | Where | What |
 |---|---|
 | Anywhere | Ctrl+1 to Ctrl+7 for the pages, `/` or Ctrl+F to search, Space, ← → to seek, Esc to go back |
-| Library | Search, All / Video / FLAC, Play, Shuffle, double click a song, `+` and `⋯` on a row |
+| Library | Search, All / Video / FLAC, Play, Shuffle, double click a song, Play next, `+` and `⋯` on a row |
 | Albums, Artists | Open a card, go back, check the grid keeps its place |
 | Playlists | Create one, add songs with `⋯`, reorder and remove, Delete playlist (two clicks) |
-| Queue | Double click to jump, ✕ or Delete to remove |
+| Queue | Double click to jump, Play next, move up and down, ✕ or Delete to remove |
+| Player bar | Shuffle, repeat (off, queue, one song), output device; restart and press play |
 | Folders | Add folder (the system's picker), Rescan, Remove, import a link |
 | Discover | The switch, a search, List and Grid, download, cancel, share from a FLAC row |
 | Opening | The wall of blocks, once per run; any key or click skips it |

@@ -41,7 +41,9 @@ packages are attached to that run as `linux-packages`, and no release is made.
 On each distribution you support:
 
 - Install the package, then open the app from the launcher.
-- Add a folder; play FLAC, MP3, MP4 and M4A.
+- Add a folder; play FLAC, MP3, MP4, M4A, WAV, AIFF, Ogg Vorbis and Opus, including a mono file
+  (check both speakers).
+- Choose an output device, unplug it, and press play.
 - Seek, change volume, skip, and use the media keys and tray menu.
 - Close the window: music continues. Quit: it stops.
 - Upgrade over the last release: library, playlists and settings are still there.

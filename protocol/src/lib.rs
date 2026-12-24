@@ -62,6 +62,26 @@ pub enum PlaybackState {
     Stopped,
 }
 
+/// What happens at the end of a song or of the queue.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Repeat {
+    #[default]
+    Off,
+    /// The whole queue starts over.
+    All,
+    /// The current song plays again.
+    One,
+}
+
+/// Somewhere the sound can go.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OutputDevice {
+    /// Names the device in `set_device`; the same across restarts.
+    pub id: String,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Track {
     pub id: u64,
@@ -103,6 +123,14 @@ pub struct PlayerState {
     pub library_rev: u64,
     pub scanning: bool,
     pub queue_index: Option<usize>,
+    #[serde(default)]
+    pub repeat: Repeat,
+    /// The queue is in a random order; turning this off puts it back.
+    #[serde(default)]
+    pub shuffle: bool,
+    /// Chosen output device; `None` follows the system's default.
+    #[serde(default)]
+    pub device: Option<String>,
     /// Most recent playback problem, if any.
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -226,6 +254,28 @@ pub enum Command {
     Remove {
         index: usize,
     },
+    /// Put library tracks right after the current one.
+    PlayNext {
+        ids: Vec<u64>,
+    },
+    /// Move the queue entry at `from` so that it ends up at `to`.
+    Move {
+        from: usize,
+        to: usize,
+    },
+    SetRepeat {
+        repeat: Repeat,
+    },
+    SetShuffle {
+        enabled: bool,
+    },
+    /// List the output devices.
+    Devices,
+    /// Play through the device with this `id`, or the system default without one.
+    SetDevice {
+        #[serde(default)]
+        id: Option<String>,
+    },
     Library,
     AddFolder {
         path: String,
@@ -291,6 +341,8 @@ pub struct Response {
     pub lyrics: Option<Lyrics>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub found: Option<Vec<Folder>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub devices: Option<Vec<OutputDevice>>,
 }
 
 /// No lines and not instrumental means none were found.
@@ -347,6 +399,11 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&Command::SetVolume { volume: 0.5 }).unwrap(),
             r#"{"cmd":"set_volume","volume":0.5}"#
+        );
+        assert_eq!(serde_json::to_string(&Repeat::All).unwrap(), r#""all""#);
+        assert_eq!(
+            serde_json::from_str::<Command>(r#"{"cmd":"set_device"}"#).unwrap(),
+            Command::SetDevice { id: None }
         );
     }
 }

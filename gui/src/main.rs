@@ -29,7 +29,7 @@ mod widgets;
 use gpui_kit::*;
 
 fn main() {
-    if cfg!(debug_assertions) && std::env::args().nth(1).as_deref() == Some(daemon::DAEMON_FLAG) {
+    if std::env::args().nth(1).as_deref() == Some(daemon::DAEMON_FLAG) {
         if let Err(e) = omamusicd::run() {
             eprintln!("omamusicd: {e:#}");
             std::process::exit(1);

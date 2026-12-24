@@ -17,4 +17,8 @@ ff -f lavfi -i "$video" -f lavfi -i "$(tone 330 48000)" -ac 2 \
   -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest "$out/video-aac.mp4"
 ff -f lavfi -i "$(tone 392 44100)" -ac 2 -c:a alac "$out/audio-alac.mp4"
 ff -f lavfi -i "$video" -c:v libx264 -pix_fmt yuv420p "$out/video-only.mp4"
+ff -f lavfi -i "$(tone 440 96000)" -ac 2 -c:a pcm_s24le "$out/hires.wav"
+ff -f lavfi -i "$(tone 494 44100)" -ac 2 -c:a pcm_s16be "$out/cd.aiff"
+ff -f lavfi -i "$(tone 587 44100)" -ac 2 -c:a libvorbis "$out/vorbis.ogg"
+ff -f lavfi -i "$(tone 698 48000)" -ac 2 -c:a libopus "$out/opus.opus"
 echo "test media written to $out"

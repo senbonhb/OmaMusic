@@ -168,7 +168,10 @@ impl Render for FoldersPage {
                 }))
         });
         let none = library.folders.is_empty().then(|| {
-            div().text_sm().text_color(muted).child("No folders. Only .flac, .mp3, .mp4 and .m4a files are read.")
+            div()
+                .text_sm()
+                .text_color(muted)
+                .child("No folders. Only FLAC, MP3, MP4, M4A, WAV, AIFF, Ogg Vorbis and Opus files are read.")
         });
 
         v_flex().size_full().min_w_0().track_focus(&self.focus).child(header("Folders")).child(

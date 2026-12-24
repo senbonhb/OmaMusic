@@ -42,6 +42,8 @@ pub struct Tracks {
     kind: Rows,
     playing_track: Option<Track>,
     playing_row: Option<usize>,
+    /// The queue's current entry, also while stopped.
+    queue_at: Option<usize>,
     playing: bool,
     /// The Soulseek switch, which puts a share button on FLAC rows.
     sharing: bool,
@@ -60,7 +62,10 @@ impl Tracks {
     }
 
     fn buttons_width(&self) -> Pixels {
-        if self.kind == Rows::Queue { px(52.) } else { px(116.) }
+        match self.kind {
+            Rows::Playlist { .. } => px(116.),
+            _ => px(148.),
+        }
     }
 
     /// The number, which gives way to a play button under the pointer.
@@ -106,7 +111,17 @@ impl Tracks {
         let buttons = h_flex().gap_1().justify_end();
         match &self.kind {
             Rows::Queue => {
-                buttons.child(button("remove", IconName::X, "Remove from queue (Del)", Command::Remove { index: row }))
+                let moved = |to: usize| Command::Move { from: row, to };
+                let first = row == 0;
+                let last = row + 1 == self.rows.len();
+                // Where the song after the current one stands, once this one has left its row.
+                let next = self.queue_at.map_or(0, |at| if row > at { at + 1 } else { at });
+                let already = self.queue_at == Some(row) || next == row;
+                buttons
+                    .child(button("next", IconName::ListStart, "Play next", moved(next)).disabled(already))
+                    .child(button("up", IconName::ArrowUp, "Move up", moved(row.saturating_sub(1))).disabled(first))
+                    .child(button("down", IconName::ArrowDown, "Move down", moved(row + 1)).disabled(last))
+                    .child(button("remove", IconName::X, "Remove from queue (Del)", Command::Remove { index: row }))
             }
             Rows::Playlist { id, all, places } => {
                 let save = |track_ids| Command::SetPlaylist { id: *id, track_ids };
@@ -129,6 +144,7 @@ impl Tracks {
                 let id = track.id;
                 let menu_store = store.clone();
                 buttons
+                    .child(button("next", IconName::ListStart, "Play next", Command::PlayNext { ids: vec![id] }))
                     .child(button(
                         "queue",
                         IconName::ListPlus,
@@ -284,6 +300,7 @@ impl TrackList {
             kind: Rows::Songs,
             playing_track: None,
             playing_row: None,
+            queue_at: None,
             playing: false,
             sharing: false,
             empty: "Nothing here.",
@@ -323,17 +340,20 @@ impl TrackList {
         let stopped = state.state == PlaybackState::Stopped;
         let track = state.track.clone().filter(|_| !stopped);
         let row = state.queue_index.filter(|_| !stopped);
+        let queue_at = state.queue_index;
         let playing = state.state == PlaybackState::Playing;
         let sharing = state.discover.is_some();
         self.table.update(cx, |table, cx| {
             let rows = table.delegate_mut();
             if rows.playing_track != track
                 || rows.playing_row != row
+                || rows.queue_at != queue_at
                 || rows.playing != playing
                 || rows.sharing != sharing
             {
                 rows.playing_track = track;
                 rows.playing_row = row;
+                rows.queue_at = queue_at;
                 rows.playing = playing;
                 rows.sharing = sharing;
                 cx.notify();

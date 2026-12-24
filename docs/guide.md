@@ -27,6 +27,22 @@ yourself:
 sudo pacman -S gst-plugins-good gst-plugins-bad gst-libav gst-plugin-dav1d
 ```
 
+## Queue
+
+**Play next** on a song puts it right after the current one; **Add to queue** puts it at the end.
+Shuffle mixes the songs still to come, and turning it off restores their order. Repeat goes
+round the whole queue or one song. The queue and position are kept: after a restart the song is
+paused where you left it.
+
+## Output device
+
+The speaker button beside the volume chooses where the sound goes; **System default** follows
+your system. If the chosen device is unplugged, playback pauses. Pressing play then uses the
+default, except with bit-perfect on, where the volume has no effect and another device is never
+substituted.
+
+These controls are in the 3.0 window, see [its notes](../gui/README.md).
+
 ## Lyrics
 
 Press **Lyrics** in Now Playing. A `.lrc` file beside the song (`Song.flac`, `Song.lrc`) or

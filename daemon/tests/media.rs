@@ -9,7 +9,7 @@ use std::process::{Child, Command as Process};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use omamusic_protocol::{Command, PlaybackState, PlayerState, QualityTag, Response};
+use omamusic_protocol::{Command, PlaybackState, PlayerState, QualityTag, Repeat, Response};
 use omamusicd::audio::decode::Source;
 use omamusicd::audio::probe::probe;
 
@@ -58,6 +58,10 @@ fn probe_reports_quality_and_video() {
         ("lossy.mp3", "mp3", Compressed, false, 44_100, None),
         ("video-aac.mp4", "aac", Compressed, true, 48_000, None),
         ("audio-alac.mp4", "alac", Lossless, false, 44_100, Some(16)),
+        ("hires.wav", "pcm_s24le", Lossless, false, 96_000, Some(24)),
+        ("cd.aiff", "pcm_s16be", Lossless, false, 44_100, Some(16)),
+        ("vorbis.ogg", "vorbis", Compressed, false, 44_100, None),
+        ("opus.opus", "opus", Compressed, false, 48_000, None),
     ];
     for (name, codec, tag, video, rate, depth) in cases {
         let t = probe(&file(name)).unwrap_or_else(|e| panic!("{name}: {e:#}"));
@@ -74,7 +78,7 @@ fn probe_reports_quality_and_video() {
 #[test]
 fn rejects_unplayable_files() {
     // Right content, disallowed extension.
-    let wav = file("renamed.wav");
+    let wav = file("renamed.wma");
     std::fs::copy(file("cd.flac"), &wav).unwrap();
     assert!(probe(&wav).is_err());
 
@@ -110,7 +114,7 @@ fn tag_follows_codec_not_extension() {
 
 #[test]
 fn lossless_decode_is_bit_exact() {
-    for name in ["cd.flac", "hires.flac", "audio-alac.mp4"] {
+    for name in ["cd.flac", "hires.flac", "audio-alac.mp4", "hires.wav", "cd.aiff"] {
         let ours = decode_all(&mut Source::open(&file(name)).unwrap());
         let reference = ffmpeg_pcm(&file(name));
         assert_eq!(ours.len(), reference.len(), "{name}");
@@ -120,7 +124,8 @@ fn lossless_decode_is_bit_exact() {
 
 #[test]
 fn seek_is_sample_accurate() {
-    for name in ["cd.flac", "hires.flac", "audio-alac.mp4", "lossy.mp3", "video-aac.mp4"] {
+    let names = ["cd.flac", "hires.flac", "audio-alac.mp4", "lossy.mp3", "video-aac.mp4"];
+    for name in names.into_iter().chain(["hires.wav", "cd.aiff", "vorbis.ogg", "opus.opus"]) {
         let mut source = Source::open(&file(name)).unwrap();
         let full = decode_all(&mut Source::open(&file(name)).unwrap());
         let (rate, channels) = (u64::from(source.sample_rate()), u64::from(source.channels()));
@@ -342,7 +347,7 @@ fn library_indexes_watches_and_keeps_playlists() {
         .status()
         .unwrap();
     assert!(status.success());
-    std::fs::copy(file("cd.flac"), music.join("ignored.wav")).unwrap();
+    std::fs::copy(file("cd.flac"), music.join("ignored.wma")).unwrap();
     daemon.wait(|| library().tracks.len() == 3, "watcher");
 
     let tracks = library().tracks;
@@ -451,6 +456,166 @@ fn queue_edits_covers_and_settings() {
     let daemon = daemon.restart();
     let state = daemon.state(Command::Status);
     assert_eq!((state.volume, state.bit_perfect), (0.25, true));
+}
+
+/// The queued files' names, without the folder and extension.
+fn titles(state: &PlayerState) -> Vec<String> {
+    state.queue.iter().map(|t| Path::new(&t.path).file_stem().unwrap().to_string_lossy().into_owned()).collect()
+}
+
+/// A daemon with copies of one song in its library, named as given, and their ids.
+fn with_songs(name: &str, songs: &[&str]) -> (Daemon, Vec<u64>) {
+    let daemon = Daemon::start(name);
+    let music = daemon.socket.with_extension("music");
+    for song in songs {
+        std::fs::copy(file("cd.flac"), music.join(format!("{song}.flac"))).unwrap();
+    }
+    let library = || daemon.send(Command::Library).library.unwrap();
+    daemon.wait(|| library().tracks.len() == songs.len(), "indexed");
+    let ids = library().tracks.iter().map(|t| t.id).collect();
+    (daemon, ids)
+}
+
+#[test]
+fn repeat_wraps_the_queue_or_replays_the_song() {
+    use PlaybackState::{Playing, Stopped};
+    let daemon = Daemon::start("repeat");
+    daemon.send(Command::Play { paths: paths(&["cd.flac", "audio-alac.mp4"]) });
+
+    let state = daemon.state(Command::SetRepeat { repeat: Repeat::All });
+    assert_eq!(state.repeat, Repeat::All);
+    assert_eq!(daemon.state(Command::Prev).queue_index, Some(1), "back from the first goes to the last");
+    assert_eq!(daemon.state(Command::Next).queue_index, Some(0), "on from the last goes to the first");
+    daemon.until("second", |s| s.queue_index == Some(1));
+    let again = daemon.until("wrapped", |s| s.queue_index == Some(0));
+    assert_eq!(again.state, Playing);
+
+    daemon.send(Command::SetRepeat { repeat: Repeat::One });
+    daemon.until("near the end", |s| s.position_ms > SECS * 1000 - 500);
+    let replayed = daemon.until("replayed", |s| s.position_ms < 500);
+    assert_eq!((replayed.state, replayed.queue_index), (Playing, Some(0)));
+
+    // Turned off with the next round already buffered, the queue still ends where it should.
+    daemon.send(Command::SetRepeat { repeat: Repeat::All });
+    daemon.send(Command::Jump { index: 1 });
+    daemon.until("last second", |s| s.position_ms > SECS * 1000 - 500);
+    daemon.send(Command::SetRepeat { repeat: Repeat::Off });
+    let end = daemon.until("end", |s| s.state == Stopped);
+    assert_eq!((end.queue_index, end.error), (Some(0), None));
+}
+
+#[test]
+fn shuffle_mixes_what_is_to_come_and_puts_it_back() {
+    let songs = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    let (daemon, ids) = with_songs("shuffle", &songs);
+    daemon.send(Command::PlayTracks { ids: ids.clone(), start: 2 });
+    daemon.until("playing", |s| s.position_ms > 200);
+
+    let mixed = daemon.state(Command::SetShuffle { enabled: true });
+    assert!(mixed.shuffle);
+    assert_eq!((mixed.queue_index, &titles(&mixed)[..3]), (Some(2), &["a", "b", "c"].map(String::from)[..]));
+    assert!(mixed.position_ms >= 200, "restarted: {}", mixed.position_ms);
+    let mut sorted = titles(&mixed);
+    sorted.sort();
+    assert_eq!(sorted, songs);
+
+    let back = daemon.state(Command::SetShuffle { enabled: false });
+    assert_eq!((back.shuffle, back.queue_index), (false, Some(2)));
+    assert_eq!(titles(&back), songs);
+
+    // A new queue starts with the chosen song while shuffle stays on.
+    daemon.send(Command::SetShuffle { enabled: true });
+    let fresh = daemon.state(Command::PlayTracks { ids, start: 5 });
+    assert_eq!((fresh.queue_index, titles(&fresh)[0].as_str()), (Some(0), "f"));
+    assert_eq!(titles(&daemon.state(Command::SetShuffle { enabled: false })), songs);
+}
+
+#[test]
+fn play_next_and_move_keep_the_song_playing() {
+    let (daemon, ids) = with_songs("reorder", &["a", "b", "c"]);
+    daemon.send(Command::PlayTracks { ids: ids[..2].to_vec(), start: 0 });
+    daemon.until("playing", |s| s.position_ms > 200);
+
+    let state = daemon.state(Command::PlayNext { ids: vec![ids[2]] });
+    assert_eq!(titles(&state), ["a", "c", "b"]);
+    assert!(state.position_ms >= 200, "restarted: {}", state.position_ms);
+
+    let state = daemon.state(Command::Move { from: 0, to: 2 });
+    assert_eq!((titles(&state), state.queue_index), (["c", "b", "a"].map(String::from).to_vec(), Some(2)));
+    assert!(state.position_ms >= 200, "restarted: {}", state.position_ms);
+
+    // Out of range changes nothing.
+    assert_eq!(daemon.state(Command::Move { from: 0, to: 9 }).queue_rev, state.queue_rev);
+}
+
+#[test]
+fn the_queue_and_position_survive_a_restart() {
+    use PlaybackState::{Paused, Playing, Stopped};
+    let (daemon, ids) = with_songs("resume", &["a", "b", "c"]);
+    daemon.send(Command::PlayTracks { ids, start: 1 });
+    daemon.send(Command::SetRepeat { repeat: Repeat::All });
+    daemon.send(Command::SetShuffle { enabled: true });
+    daemon.send(Command::Seek { position_ms: 1500 });
+    let before = daemon.state(Command::Pause);
+
+    let daemon = daemon.restart();
+    let after = daemon.state(Command::Status);
+    assert_eq!((after.state, after.queue_index, after.position_ms), (Paused, before.queue_index, before.position_ms));
+    assert_eq!((titles(&after), after.repeat, after.shuffle), (titles(&before), Repeat::All, true));
+    assert_eq!(titles(&daemon.state(Command::SetShuffle { enabled: false })), ["a", "b", "c"]);
+
+    let resumed = daemon.state(Command::Play { paths: vec![] });
+    assert!(resumed.state == Playing && resumed.position_ms >= before.position_ms);
+
+    // Stopped stays stopped, and a file that has gone is left out.
+    daemon.state(Command::Stop);
+    let daemon = daemon.restart();
+    std::fs::remove_file(daemon.socket.with_extension("music").join("a.flac")).unwrap();
+    daemon.until("pruned", |s| s.queue.len() == 2);
+    let daemon = daemon.restart();
+    let state = daemon.state(Command::Status);
+    assert_eq!((state.state, state.position_ms, titles(&state)), (Stopped, 0, vec!["b".into(), "c".into()]));
+}
+
+#[test]
+fn a_stopped_queue_comes_back_on_the_same_song() {
+    let (daemon, ids) = with_songs("resume-stopped", &["a", "b", "c"]);
+    daemon.send(Command::PlayTracks { ids, start: 0 });
+    daemon.state(Command::Stop);
+    let daemon = daemon.restart();
+    assert_eq!(daemon.state(Command::Status).queue_index, Some(0));
+
+    // With the current file gone, the one after it takes its place.
+    daemon.send(Command::Jump { index: 1 });
+    daemon.state(Command::Pause);
+    let music = daemon.socket.with_extension("music");
+    std::fs::remove_file(music.join("b.flac")).unwrap();
+    let daemon = daemon.restart();
+    let state = daemon.state(Command::Status);
+    assert_eq!((state.queue_index, state.position_ms, titles(&state)), (Some(1), 0, vec!["a".into(), "c".into()]));
+}
+
+/// Quitting notes the position first; stopping afterwards would have lost it.
+#[test]
+fn quit_keeps_the_position() {
+    let (daemon, ids) = with_songs("quit", &["a"]);
+    daemon.send(Command::PlayTracks { ids, start: 0 });
+    daemon.until("playing", |s| s.position_ms > 400);
+    daemon.send(Command::Quit);
+    std::thread::sleep(Duration::from_millis(900));
+    let state = daemon.restart().state(Command::Status);
+    assert!(state.state == PlaybackState::Paused && state.position_ms >= 400, "{state:?}");
+}
+
+#[test]
+fn an_output_device_choice_is_kept() {
+    let daemon = Daemon::start("device");
+    assert!(daemon.send(Command::Devices).devices.is_some());
+    let chosen = Some("pipewire:some-dac".to_string());
+    assert_eq!(daemon.state(Command::SetDevice { id: chosen.clone() }).device, chosen);
+    let daemon = daemon.restart();
+    assert_eq!(daemon.state(Command::Status).device, chosen);
+    assert_eq!(daemon.state(Command::SetDevice { id: None }).device, None);
 }
 
 #[test]

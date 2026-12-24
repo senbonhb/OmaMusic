@@ -3,19 +3,32 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use anyhow::{Context, Result, bail};
 use omamusic_protocol::{QualityTag, Track};
 use symphonia::core::codecs::CodecParameters;
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
+use symphonia::core::codecs::registry::CodecRegistry;
 use symphonia::core::errors::Error;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::{Time, TimeBase, Timestamp};
+use symphonia_adapter_libopus::OpusDecoder;
 
-use crate::audio::probe::{is_allowed, quality_for};
+use crate::audio::probe::{ALLOWED_EXTENSIONS, is_allowed, quality_for};
+
+/// Symphonia's own decoders, plus libopus for the one format it lacks.
+static CODECS: LazyLock<CodecRegistry> = LazyLock::new(|| {
+    let mut codecs = CodecRegistry::new();
+    symphonia::default::register_enabled_codecs(&mut codecs);
+    codecs.register_audio_decoder::<OpusDecoder>();
+    codecs
+});
+
+const SETTLE_MS: u64 = 250;
 
 /// `Track::codec` of a video that has no audio track.
 const NO_AUDIO: &str = "no audio";
@@ -39,6 +52,10 @@ pub struct Source {
     chunk_ready: bool,
     /// Frames still to discard after a seek.
     skip_frames: u64,
+    /// Frame a seek asked for, until the first decoded packet says where it landed.
+    seek_to: Option<i64>,
+    /// Frames the Opus decoder drops at the very start, which timestamps still count.
+    pre_skip: u64,
     /// The container's length is a guess, so it must not be used to cut audio.
     length_is_guess: bool,
 }
@@ -46,7 +63,7 @@ pub struct Source {
 impl Source {
     pub fn open(path: &Path) -> Result<Self> {
         if !is_allowed(path) {
-            bail!("unsupported file type (only .flac, .mp3, .mp4, .m4a)");
+            bail!("unsupported file type (only .{})", ALLOWED_EXTENSIONS.join(", ."));
         }
         // A FIFO or device node would block the reader forever.
         if !std::fs::metadata(path)?.is_file() {
@@ -66,9 +83,7 @@ impl Source {
             .iter()
             .find_map(|t| {
                 let Some(CodecParameters::Audio(params)) = &t.codec_params else { return None };
-                let decoder = symphonia::default::get_codecs()
-                    .make_audio_decoder(params, &AudioDecoderOptions::default())
-                    .ok()?;
+                let decoder = CODECS.make_audio_decoder(params, &AudioDecoderOptions::default()).ok()?;
                 Some((t, params.clone(), decoder))
             })
             .context("no playable audio stream")?;
@@ -92,8 +107,18 @@ impl Source {
             chunk: Vec::new(),
             chunk_ready: false,
             skip_frames: 0,
+            seek_to: None,
+            pre_skip: 0,
             length_is_guess: false,
         };
+        if source.track.codec == "opus" {
+            // Bytes 10 and 11 of the `OpusHead` header.
+            source.pre_skip = params
+                .extra_data
+                .as_ref()
+                .and_then(|head| Some(u64::from(u16::from_le_bytes(head.get(10..12)?.try_into().ok()?))))
+                .unwrap_or(0);
+        }
         // Without a Xing/VBRI header symphonia estimates an MP3's length from its
         // first frames, then trims whatever lies past the estimate.
         source.length_is_guess = source.track.codec == "mp3" && !has_length_header(path)?;
@@ -147,6 +172,8 @@ impl Source {
             chunk: Vec::new(),
             chunk_ready: false,
             skip_frames: 0,
+            seek_to: None,
+            pre_skip: 0,
             length_is_guess: false,
         })
     }
@@ -191,7 +218,11 @@ impl Source {
             self.skip_frames = position_ms.saturating_mul(rate) / 1000;
             return Ok(());
         }
-        let time = Time::from_millis(i64::try_from(position_ms).unwrap_or(i64::MAX));
+        // Vorbis and Opus give nothing for the first packet after a reset and need a
+        // moment to settle, so land early and trim by the packets' own timestamps.
+        let settles = matches!(self.track.codec.as_str(), "vorbis" | "opus");
+        let land_at = if settles { position_ms.saturating_sub(SETTLE_MS) } else { position_ms };
+        let time = Time::from_millis(i64::try_from(land_at).unwrap_or(i64::MAX));
         let to = SeekTo::Time { time, track_id: Some(self.track_id) };
         let landed = self.reader.seek(SeekMode::Accurate, to).ok().and_then(|seeked| {
             let actual = self.time_base?.calc_time(seeked.actual_ts)?.as_millis();
@@ -204,7 +235,12 @@ impl Source {
                 }
                 self.chunk.clear();
                 self.chunk_ready = false;
-                self.skip_frames = position_ms.saturating_sub(actual_ms).saturating_mul(rate) / 1000;
+                if settles {
+                    let target = position_ms.saturating_mul(rate) / 1000 + self.pre_skip;
+                    self.seek_to = i64::try_from(target).ok();
+                } else {
+                    self.skip_frames = position_ms.saturating_sub(actual_ms).saturating_mul(rate) / 1000;
+                }
             }
             // Cannot seek there: reopen and discard up to the target.
             None => {
@@ -260,6 +296,11 @@ impl Source {
                 self.channels = channels;
             } else if rate != self.track.sample_rate || channels != self.channels {
                 bail!("audio format changes mid-stream");
+            }
+            if let Some(target) = self.seek_to.take() {
+                // Both codecs count time in frames.
+                let start = packet.pts.get().saturating_add(i64::try_from(packet.trim_start.get()).unwrap_or(0));
+                self.skip_frames = u64::try_from(target.saturating_sub(start)).unwrap_or(0);
             }
             decoded.copy_to_vec_interleaved(&mut self.chunk);
             return Ok(true);

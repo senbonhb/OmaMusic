@@ -1,15 +1,16 @@
 //! Playback control thread: sole owner of the decoder, the output and the queue.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use omamusic_protocol::{PlaybackState, PlayerState, Track};
+use omamusic_protocol::{PlaybackState, PlayerState, Repeat, Track};
+use serde::{Deserialize, Serialize};
 
 use crate::audio::decode::Source;
-use crate::audio::output::Output;
+use crate::audio::output::{NoDevice, Output};
 use crate::library::Library;
 use crate::server::media::MediaServer;
 
@@ -20,6 +21,13 @@ pub enum Request {
     Jump(usize),
     Remove(usize),
     Enqueue(Vec<Track>),
+    PlayNext(Vec<Track>),
+    Move(usize, usize),
+    Repeat(Repeat),
+    Shuffle(bool),
+    Device(Option<String>),
+    /// Note where playback is, then stop; the daemon is about to exit.
+    Shutdown,
     Resume,
     Pause,
     Toggle,
@@ -49,7 +57,10 @@ pub fn spawn(media: Option<MediaServer>, library: Library) -> Handle {
         .name("engine".into())
         .spawn(move || {
             let (volume, bit_perfect) = library.settings();
-            Engine { media, volume, bit_perfect, library: Some(library), ..Engine::default() }.run(rx)
+            let device = library.setting("output_device").filter(|id| !id.is_empty());
+            let mut engine = Engine { media, volume, bit_perfect, device, library: Some(library), ..Engine::default() };
+            engine.restore();
+            engine.run(rx)
         })
         .expect("spawn engine thread");
     Handle(tx)
@@ -76,8 +87,41 @@ impl Decoding {
     }
 }
 
+/// One place in the queue. The key tells apart two entries of the same file.
+struct Entry {
+    key: u64,
+    track: Track,
+}
+
+/// The queue as kept between runs.
+#[derive(Default, Serialize, Deserialize)]
+struct Saved {
+    paths: Vec<String>,
+    /// While shuffled: the unshuffled order, as positions in `paths`.
+    natural: Option<Vec<usize>>,
+}
+
+/// What has been written to disk, to write only what changed.
+#[derive(Default)]
+struct Written {
+    queue_rev: u64,
+    spot: (usize, bool),
+    resume: String,
+    at: Option<Instant>,
+}
+
 struct Engine {
-    queue: Vec<Track>,
+    queue: Vec<Entry>,
+    next_key: u64,
+    /// `Some` while shuffled: the keys in the order they had before.
+    natural: Option<Vec<u64>>,
+    repeat: Repeat,
+    /// Chosen output device; `None` follows the system default.
+    device: Option<String>,
+    /// Position to show and to continue from while there is no audio stream.
+    held_ms: u64,
+    written: Written,
+    quitting: bool,
     /// The audible (or last audible) entry.
     index: usize,
     state: PlaybackState,
@@ -100,6 +144,13 @@ impl Default for Engine {
     fn default() -> Self {
         Engine {
             queue: Vec::new(),
+            next_key: 0,
+            natural: None,
+            repeat: Repeat::Off,
+            device: None,
+            held_ms: 0,
+            written: Written::default(),
+            quitting: false,
             index: 0,
             state: PlaybackState::Stopped,
             volume: 1.0,
@@ -127,13 +178,18 @@ impl Engine {
             };
             match received {
                 Ok((request, reply)) => {
+                    let passive = matches!(request, Request::Status);
                     self.pump();
                     self.prune();
                     self.handle(request);
                     self.pump();
+                    self.remember(!passive);
                     let _ = reply.send(self.snapshot());
                 }
-                Err(RecvTimeoutError::Timeout) => self.pump(),
+                Err(RecvTimeoutError::Timeout) => {
+                    self.pump();
+                    self.remember(false);
+                }
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
@@ -142,21 +198,53 @@ impl Engine {
     fn handle(&mut self, request: Request) {
         use PlaybackState::*;
         match request {
-            Request::Load(tracks, first) => {
-                self.stop();
-                self.queue.clear();
-                self.append(tracks);
-                self.error = None;
-                self.index = first.min(self.queue.len().saturating_sub(1));
-                self.start(self.index, 0, false);
-            }
+            Request::Load(tracks, first) => self.load(tracks, first),
             Request::Jump(index) => {
                 if index < self.queue.len() {
                     self.start(index, 0, false);
                 }
             }
             Request::Remove(index) => self.remove(index),
-            Request::Enqueue(tracks) => self.append(tracks),
+            Request::Enqueue(tracks) => {
+                let added = self.entries(tracks);
+                if let Some(natural) = &mut self.natural {
+                    natural.extend(added.iter().map(|e| e.key));
+                }
+                self.edit(|queue| queue.extend(added));
+            }
+            Request::PlayNext(tracks) => self.play_next(tracks),
+            Request::Move(from, to) => {
+                if from < self.queue.len() && to < self.queue.len() && from != to {
+                    self.edit(|queue| {
+                        let entry = queue.remove(from);
+                        queue.insert(to, entry);
+                    });
+                }
+            }
+            Request::Repeat(repeat) => {
+                self.repeat = repeat;
+                // What is already queued behind the audible song may no longer follow it.
+                self.edit(|_| {});
+                if let Some(library) = &self.library {
+                    library.save_setting("repeat", &serde_json::to_string(&repeat).unwrap_or_default());
+                }
+            }
+            Request::Shuffle(enabled) => self.shuffle(enabled),
+            Request::Device(device) => {
+                self.device = device;
+                if let Some(library) = &self.library {
+                    library.save_setting("output_device", self.device.as_deref().unwrap_or(""));
+                }
+                self.error = None;
+                if self.output.is_some() {
+                    self.start(self.index, self.position_ms(), self.state == Paused);
+                }
+            }
+            Request::Shutdown => {
+                self.remember(true);
+                self.quitting = true;
+                self.stop();
+            }
             Request::Resume => self.resume(),
             Request::Pause => self.pause(),
             Request::Toggle => match self.state {
@@ -166,20 +254,28 @@ impl Engine {
             Request::Stop => self.stop(),
             Request::Seek(ms) => {
                 if self.state != Stopped && !self.queue.is_empty() {
-                    let end = self.queue[self.index].duration_ms.unwrap_or(u64::MAX);
+                    let end = self.queue[self.index].track.duration_ms.unwrap_or(u64::MAX);
                     self.start(self.index, ms.min(end), self.state == Paused);
                 }
             }
             Request::Next => {
                 if self.index + 1 < self.queue.len() {
                     self.skip_to(self.index + 1);
+                } else if self.repeat == Repeat::All && !self.queue.is_empty() {
+                    self.skip_to(0);
                 } else {
                     self.stop();
                 }
             }
             Request::Prev => {
-                let restart = self.position_ms() > 3000 || self.index == 0;
-                self.skip_to(if restart { self.index } else { self.index - 1 });
+                let wraps = self.repeat == Repeat::All;
+                let restart = self.position_ms() > 3000 || (self.index == 0 && !wraps);
+                let target = if restart {
+                    self.index
+                } else {
+                    self.index.checked_sub(1).unwrap_or(self.queue.len().saturating_sub(1))
+                };
+                self.skip_to(target);
             }
             Request::Volume(volume) => {
                 if volume.is_finite() {
@@ -197,51 +293,136 @@ impl Engine {
         }
     }
 
-    fn append(&mut self, tracks: Vec<Track>) {
-        self.queue.extend(tracks);
+    fn entries(&mut self, tracks: Vec<Track>) -> Vec<Entry> {
+        tracks
+            .into_iter()
+            .map(|track| {
+                self.next_key += 1;
+                Entry { key: self.next_key, track }
+            })
+            .collect()
+    }
+
+    /// A new queue, playing from `first`.
+    fn load(&mut self, tracks: Vec<Track>, first: usize) {
+        self.stop();
+        self.error = None;
+        self.queue = self.entries(tracks);
         self.queue_rev += 1;
+        self.index = first.min(self.queue.len().saturating_sub(1));
+        if self.natural.is_some() {
+            self.natural = Some(self.queue.iter().map(|e| e.key).collect());
+            // The chosen song plays first and the others follow in random order.
+            if !self.queue.is_empty() {
+                let chosen = self.queue.remove(self.index);
+                shuffle_entries(&mut self.queue);
+                self.queue.insert(0, chosen);
+                self.index = 0;
+            }
+        }
+        self.start(self.index, 0, false);
+    }
+
+    fn play_next(&mut self, tracks: Vec<Track>) {
+        let current = self.queue.get(self.index).map(|e| e.key);
+        let at = if current.is_some() { self.index + 1 } else { 0 };
+        let added = self.entries(tracks);
+        if let Some(natural) = &mut self.natural {
+            let after = current.and_then(|key| natural.iter().position(|&k| k == key)).map_or(0, |i| i + 1);
+            natural.splice(after..after, added.iter().map(|e| e.key));
+        }
+        self.edit(|queue| {
+            queue.splice(at..at, added);
+        });
+    }
+
+    /// Mixes what is still to come, or puts the whole queue back in its own order.
+    fn shuffle(&mut self, enabled: bool) {
+        if enabled == self.natural.is_some() {
+            return;
+        }
+        if enabled {
+            self.natural = Some(self.queue.iter().map(|e| e.key).collect());
+            let upcoming = (self.index + 1).min(self.queue.len());
+            self.edit(|queue| shuffle_entries(&mut queue[upcoming..]));
+        } else if let Some(natural) = self.natural.take() {
+            let place: HashMap<u64, usize> = natural.into_iter().zip(0..).collect();
+            self.edit(|queue| queue.sort_by_key(|e| place.get(&e.key).copied().unwrap_or(usize::MAX)));
+        }
     }
 
     fn remove(&mut self, index: usize) {
-        if index >= self.queue.len() {
-            return;
+        let Some(key) = self.queue.get(index).map(|e| e.key) else { return };
+        if let Some(natural) = &mut self.natural {
+            natural.retain(|&k| k != key);
         }
-        let in_stream =
-            self.segments.iter().any(|s| s.index == index) || self.decoding.as_ref().is_some_and(|d| d.index == index);
-        if !in_stream {
-            // Nothing audible changes; only the numbering after it does.
-            self.queue.remove(index);
-            self.queue_rev += 1;
-            let shift = |i: &mut usize| *i -= usize::from(*i > index);
-            self.segments.iter_mut().for_each(|s| shift(&mut s.index));
-            if let Some(decoding) = &mut self.decoding {
-                shift(&mut decoding.index);
-            }
-            self.next = self.next.take().filter(|(i, _)| *i != index).map(|(mut i, source)| {
-                shift(&mut i);
-                (i, source)
-            });
-            shift(&mut self.index);
-            self.index = self.index.min(self.queue.len().saturating_sub(1));
-            return;
-        }
-        let state = self.state;
+        self.edit(|queue| {
+            queue.remove(index);
+        });
+    }
+
+    /// Changes the queue. The audio stream is kept when what it already holds is
+    /// still what should be heard, and rebuilt at the same position when not.
+    fn edit(&mut self, change: impl FnOnce(&mut Vec<Entry>)) {
+        let current = self.queue.get(self.index).map(|e| e.key);
+        let streamed: Vec<u64> = self.segments.iter().map(|s| self.queue[s.index].key).collect();
+        let decoding = self.decoding.as_ref().map(|d| self.queue[d.index].key);
         let position = self.position_ms();
-        let current = self.index;
-        // Its audio is already in the ring, so rebuild the stream without it.
-        self.stop();
-        self.queue.remove(index);
+        change(&mut self.queue);
         self.queue_rev += 1;
-        // Removing what is playing, with nothing after it, ends the queue like `Next` does.
-        if index == current && current == self.queue.len() {
-            self.index = 0;
+        // Opened by number, which may now name another song.
+        self.next = None;
+
+        let queue = &self.queue;
+        let find = |key: u64| queue.iter().position(|e| e.key == key);
+        let now = current.and_then(find);
+        let numbers: Option<Vec<usize>> = streamed.iter().map(|&k| find(k)).collect();
+        let decoding = decoding.and_then(find);
+        let kept =
+            now.is_some() && numbers.as_ref().is_some_and(|n| n.windows(2).all(|p| self.following(p[0]) == Some(p[1])));
+        if self.output.is_some() && kept {
+            for (segment, index) in self.segments.iter_mut().zip(numbers.unwrap_or_default()) {
+                segment.index = index;
+            }
+            if let (Some(entry), Some(index)) = (&mut self.decoding, decoding) {
+                entry.index = index;
+            }
+            self.index = now.unwrap_or_default();
             return;
         }
-        self.index = if index < current { current - 1 } else { current };
-        self.index = self.index.min(self.queue.len().saturating_sub(1));
-        if state != PlaybackState::Stopped && !self.queue.is_empty() {
-            let resume_at = if index == current { 0 } else { position };
-            self.start(self.index, resume_at, state == PlaybackState::Paused);
+
+        let len = self.queue.len();
+        if self.output.is_none() {
+            // Nothing is buffered; only the numbering changes.
+            self.index = now.unwrap_or(self.index.min(len.saturating_sub(1)));
+            if now.is_none() {
+                self.held_ms = 0;
+            }
+            if len == 0 {
+                self.state = PlaybackState::Stopped;
+            }
+            return;
+        }
+        let paused = self.state == PlaybackState::Paused;
+        let old = self.index;
+        self.stop();
+        match now {
+            Some(index) => self.start(index, position, paused),
+            // What was playing is gone; the entry that took its place plays.
+            None if old < len => self.start(old, 0, paused),
+            None if self.repeat == Repeat::All && len > 0 => self.start(0, 0, paused),
+            // Nothing after it, so the queue ends as with `Next`.
+            None => self.index = 0,
+        }
+    }
+
+    /// The entry that plays when the one at `index` ends.
+    fn following(&self, index: usize) -> Option<usize> {
+        let len = self.queue.len();
+        match self.repeat {
+            Repeat::One => (index < len).then_some(index),
+            Repeat::All => (len > 0).then(|| (index + 1) % len),
+            Repeat::Off => (index + 1 < len).then_some(index + 1),
         }
     }
 
@@ -256,10 +437,80 @@ impl Engine {
         self.pruned_rev = revision;
         for index in (0..self.queue.len()).rev() {
             let audible = self.state != PlaybackState::Stopped && index == self.index;
-            if !audible && !Path::new(&self.queue[index].path).exists() {
+            if !audible && !Path::new(&self.queue[index].track.path).exists() {
                 self.remove(index);
             }
         }
+    }
+
+    /// Writes the queue and the position, so both come back after a restart.
+    /// The position alone is written at most every few seconds unless `now`.
+    fn remember(&mut self, now: bool) {
+        let Some(library) = &self.library else { return };
+        if self.quitting {
+            return;
+        }
+        if self.written.queue_rev != self.queue_rev {
+            self.written.queue_rev = self.queue_rev;
+            let place: HashMap<u64, usize> = self.queue.iter().map(|e| e.key).zip(0..).collect();
+            let saved = Saved {
+                paths: self.queue.iter().map(|e| e.track.path.clone()).collect(),
+                natural: self.natural.as_ref().map(|keys| keys.iter().filter_map(|k| place.get(k).copied()).collect()),
+            };
+            match serde_json::to_string(&saved) {
+                Ok(text) => library.save_setting("queue", &text),
+                Err(e) => eprintln!("cannot save the queue: {e}"),
+            }
+        }
+        let spot = (self.index, self.state == PlaybackState::Stopped);
+        let due = self.written.at.is_none_or(|at| at.elapsed() >= Duration::from_secs(5));
+        if now || due || spot != self.written.spot {
+            let position = if self.state == PlaybackState::Stopped { 0 } else { self.position_ms() };
+            let resume = format!("{}:{position}", self.index);
+            if resume != self.written.resume {
+                library.save_setting("resume", &resume);
+                self.written.resume = resume;
+            }
+            self.written.spot = spot;
+            self.written.at = Some(Instant::now());
+        }
+    }
+
+    /// Brings back the last run's queue, paused where it was. Files that are gone
+    /// are left out. The audio device is not opened until play is pressed.
+    fn restore(&mut self) {
+        let Some(library) = self.library.clone() else { return };
+        self.repeat = library.setting("repeat").and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+        let saved: Saved = library.setting("queue").and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+        let resume = library.setting("resume").unwrap_or_default();
+        let (index, position) = resume.split_once(':').unwrap_or(("0", "0"));
+        let (index, position): (usize, u64) = (index.parse().unwrap_or(0), position.parse().unwrap_or(0));
+
+        let mut keys = Vec::with_capacity(saved.paths.len());
+        let mut current = None;
+        for (at, path) in saved.paths.iter().enumerate() {
+            let Ok(track) = library.track_for(Path::new(path)) else {
+                keys.push(None);
+                continue;
+            };
+            // If the current song is gone, the next one there is takes its place.
+            if at >= index && current.is_none() {
+                current = Some(self.queue.len());
+                if at == index {
+                    self.held_ms = position;
+                }
+            }
+            let entry = self.entries(vec![track]);
+            keys.push(Some(entry[0].key));
+            self.queue.extend(entry);
+        }
+        self.natural =
+            saved.natural.map(|order| order.iter().filter_map(|&at| keys.get(at).copied().flatten()).collect());
+        self.index = current.unwrap_or(self.queue.len().saturating_sub(1));
+        if self.held_ms > 0 {
+            self.state = PlaybackState::Paused;
+        }
+        self.queue_rev = 1;
     }
 
     fn save_settings(&self) {
@@ -284,31 +535,45 @@ impl Engine {
         self.output = None;
         self.decoding = None;
         self.segments.clear();
+        self.held_ms = 0;
 
         let mut prepared = prepared.filter(|(i, _)| *i == index && position_ms == 0);
-        let first = index;
-        for index in index..self.queue.len() {
+        let (first, len) = (index, self.queue.len());
+        // With the queue repeating, the search for a playable entry goes all the way round.
+        let tries = if self.repeat == Repeat::All { len } else { len.saturating_sub(index) };
+        for step in 0..tries {
+            let index = (first + step) % len;
             let source = match prepared.take() {
                 Some((_, source)) => source,
                 None => self.open(index),
             };
             // The position belongs to the requested entry only.
             let position_ms = if index == first { position_ms } else { 0 };
-            match source.and_then(|s| self.begin(s, index, position_ms, paused).map_err(|e| format!("{e:#}"))) {
-                Ok(()) => return,
-                Err(e) => {
-                    self.report(index, &e);
-                    self.output = None;
-                    self.decoding = None;
-                    self.segments.clear();
-                }
+            let begun = match source {
+                Ok(source) => self.begin(source, index, position_ms, paused),
+                Err(e) => Err(anyhow::anyhow!(e)),
+            };
+            let Err(e) = begun else { return };
+            self.output = None;
+            self.decoding = None;
+            self.segments.clear();
+            // Trying other songs cannot help; wait here for play to be pressed again.
+            if e.is::<NoDevice>() {
+                // Not the song's fault, so its name stays out of the message.
+                eprintln!("{e}");
+                self.error = Some(e.to_string());
+                self.index = index;
+                self.held_ms = position_ms;
+                self.state = PlaybackState::Paused;
+                return;
             }
+            self.report(index, &format!("{e:#}"));
         }
         self.state = PlaybackState::Stopped;
     }
 
     fn open(&self, index: usize) -> Result<Source, String> {
-        Source::open(Path::new(&self.queue[index].path)).map_err(|e| format!("{e:#}"))
+        Source::open(Path::new(&self.queue[index].track.path)).map_err(|e| format!("{e:#}"))
     }
 
     fn begin(&mut self, mut source: Source, index: usize, position_ms: u64, paused: bool) -> Result<()> {
@@ -316,7 +581,11 @@ impl Engine {
             source.seek(position_ms)?;
         }
         self.confirm(index, &source);
-        let output = Output::open(source.sample_rate(), source.channels())?;
+        // Falling back to other speakers is safe only while the volume still applies to them.
+        let output = Output::open(source.sample_rate(), source.channels(), self.device.as_deref(), !self.bit_perfect)?;
+        if output.fell_back {
+            self.error = Some("the chosen output device is not connected; using the system default".into());
+        }
         output.set_gain(self.volume, self.bit_perfect);
         self.output = Some(output);
         self.index = index;
@@ -335,7 +604,7 @@ impl Engine {
     fn confirm(&mut self, index: usize, source: &Source) {
         // Tags and art stay; stream facts come from the decoder.
         let fresh = source.track();
-        let entry = &mut self.queue[index];
+        let entry = &mut self.queue[index].track;
         entry.codec = fresh.codec.clone();
         entry.quality_tag = fresh.quality_tag;
         entry.sample_rate = fresh.sample_rate;
@@ -345,7 +614,7 @@ impl Engine {
     }
 
     fn report(&mut self, index: usize, message: &str) {
-        let message = format!("{}: {message}", self.queue[index].path);
+        let message = format!("{}: {message}", self.queue[index].track.path);
         eprintln!("{message}");
         self.error = Some(message);
     }
@@ -382,6 +651,7 @@ impl Engine {
         self.decoding = None;
         self.next = None;
         self.segments.clear();
+        self.held_ms = 0;
         self.state = PlaybackState::Stopped;
     }
 
@@ -395,7 +665,10 @@ impl Engine {
     fn pump(&mut self) {
         let Some(output) = &self.output else { return };
         if output.failed() {
+            let position = self.position_ms();
             self.stop();
+            self.held_ms = position;
+            self.state = PlaybackState::Paused;
             self.error = Some("audio output failed; press play to reopen it".into());
             return;
         }
@@ -410,8 +683,7 @@ impl Engine {
         let drained =
             self.decoding.is_none() && self.output.as_ref().is_some_and(|o| o.frames_played() >= o.frames_written());
         if drained && self.state == PlaybackState::Playing {
-            let following = self.segments.back().map_or(self.queue.len(), |s| s.index + 1);
-            if following < self.queue.len() {
+            if let Some(following) = self.segments.back().and_then(|s| self.following(s.index)) {
                 // Different format: a new stream at the new native rate.
                 self.start(following, 0, false);
             } else {
@@ -454,8 +726,8 @@ impl Engine {
     }
 
     fn prepare_next(&mut self) {
-        let Some(following) = self.decoding.as_ref().map(|d| d.index + 1) else { return };
-        if following < self.queue.len() && self.next.as_ref().is_none_or(|(i, _)| *i != following) {
+        let Some(following) = self.decoding.as_ref().and_then(|d| self.following(d.index)) else { return };
+        if self.next.as_ref().is_none_or(|(i, _)| *i != following) {
             let source = self.open(following);
             self.next = Some((following, source));
         }
@@ -486,12 +758,12 @@ impl Engine {
                 let frames = output.frames_played().saturating_sub(segment.start_frame);
                 segment.offset_ms + frames * 1000 / u64::from(output.rate)
             }
-            _ => 0,
+            _ => self.held_ms,
         }
     }
 
     fn snapshot(&self) -> PlayerState {
-        let mut track = self.queue.get(self.index).cloned();
+        let mut track = self.queue.get(self.index).map(|e| e.track.clone());
         if let (Some(media), Some(track)) = (&self.media, &mut track) {
             track.video_url = media.publish(track.has_video.then_some(Path::new(track.path.as_str())));
         }
@@ -503,8 +775,11 @@ impl Engine {
             bit_perfect: self.bit_perfect,
             queue_index: track.is_some().then_some(self.index),
             track,
-            queue: self.queue.clone(),
+            queue: self.queue.iter().map(|e| e.track.clone()).collect(),
             queue_rev: self.queue_rev,
+            repeat: self.repeat,
+            shuffle: self.natural.is_some(),
+            device: self.device.clone(),
             library_rev: self.library.as_ref().map_or(0, Library::revision),
             scanning: self.library.as_ref().is_some_and(Library::scanning),
             error: self.error.clone(),
@@ -512,5 +787,21 @@ impl Engine {
             import: None,
             discover: None,
         }
+    }
+}
+
+/// Fisher-Yates, seeded by the system.
+fn shuffle_entries(entries: &mut [Entry]) {
+    let mut seed = [0u8; 8];
+    if let Err(e) = getrandom::fill(&mut seed) {
+        eprintln!("no randomness: {e}");
+    }
+    // xorshift needs a seed that is not zero.
+    let mut state = u64::from_le_bytes(seed) | 1;
+    for last in (1..entries.len()).rev() {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        entries.swap(last, (state % (last as u64 + 1)) as usize);
     }
 }

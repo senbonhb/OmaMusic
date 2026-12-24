@@ -125,6 +125,8 @@ pub struct Shell {
     pub(crate) volume: Entity<SliderState>,
     /// The seek thumb follows the pointer, not the audio, while it is held.
     pub(crate) dragging: bool,
+    /// The list of output devices is showing.
+    pub(crate) outputs_open: bool,
     /// Position and song the seek slider was last set from.
     sought: (u64, Option<String>),
     focus: FocusHandle,
@@ -206,6 +208,7 @@ impl Shell {
             seek,
             volume,
             dragging: false,
+            outputs_open: false,
             sought: (0, None),
             focus: cx.focus_handle(),
             _subscriptions: subscriptions,

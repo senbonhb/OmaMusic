@@ -8,7 +8,7 @@ use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use omamusic_protocol::{Command, PlaybackState, PlayerState, QualityTag, Track};
+use omamusic_protocol::{Command, PlaybackState, PlayerState, QualityTag, Repeat, Track};
 
 use crate::backdrop::Backdrop;
 use crate::lyrics::LyricsView;
@@ -139,11 +139,14 @@ impl NowPlaying {
     fn up_next(&self, state: &PlayerState, cx: &App) -> Option<Div> {
         let first = state.queue_index.map_or(0, |index| index + 1);
         let (soft, lit) = (soft(cx), cx.theme().foreground.opacity(0.08));
+        // With the queue repeating, its start follows its end.
+        let around = if state.repeat == Repeat::All { first.saturating_sub(1) } else { 0 };
         let rows: Vec<_> = state
             .queue
             .iter()
             .enumerate()
             .skip(first)
+            .chain(state.queue.iter().enumerate().take(around))
             .take(UP_NEXT)
             .map(|(index, track)| {
                 let store = self.store.clone();

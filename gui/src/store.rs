@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::*;
-use omamusic_protocol::{Command, Library, PlayerState, Response};
+use omamusic_protocol::{Command, Library, OutputDevice, PlayerState, Response};
 
 use crate::daemon::{self, Update};
 
@@ -23,6 +23,8 @@ pub struct Store {
     pub state: PlayerState,
     pub library: Arc<Library>,
     pub connected: bool,
+    /// The output devices, once asked for.
+    pub devices: Option<Vec<OutputDevice>>,
     /// Why the last command was refused, or a warning it came with.
     notice: Option<String>,
     /// The daemon's playback problem the listener has dismissed.
@@ -190,6 +192,22 @@ impl Store {
                 this.notice = notice;
                 this.send_volume(cx);
                 cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Asks again which output devices there are: they come and go.
+    pub fn find_devices(&mut self, cx: &mut Context<Self>) {
+        let reply = self.ask(Command::Devices, cx);
+        cx.spawn(async move |this, cx| {
+            let reply = reply.await;
+            let _ = this.update(cx, |this, cx| match reply {
+                Ok(response) => {
+                    this.devices = Some(response.devices.unwrap_or_default());
+                    cx.notify();
+                }
+                Err(problem) => this.report(problem, cx),
             });
         })
         .detach();

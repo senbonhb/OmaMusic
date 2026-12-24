@@ -3,14 +3,16 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::popover::Popover;
 use gpui_kit::component::slider::Slider;
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::*;
-use omamusic_protocol::{Command, PlaybackState, QualityTag};
+use omamusic_protocol::{Command, PlaybackState, QualityTag, Repeat};
 
 use crate::motion;
 use crate::shell::{ARROWS, Shell};
+use crate::store;
 use crate::theme;
 use crate::widgets::{artist_of, cover, format_time};
 
@@ -19,6 +21,8 @@ const BADGE_FROM: Pixels = px(960.);
 
 impl Shell {
     pub(crate) fn bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Built first: it borrows the context that the state below holds on to.
+        let outputs = self.outputs(cx);
         let state = &self.store.read(cx).state;
         let track = state.track.as_ref();
         let empty = state.queue.is_empty();
@@ -58,9 +62,28 @@ impl Shell {
                     ),
                 ));
 
+        // A mode that is on is lit, so it can be read without the tooltip.
+        let mode = |id: &'static str, icon: IconName, on: bool| {
+            let color = if on { cx.theme().link } else { muted };
+            Button::new(id).ghost().icon(Icon::new(icon).text_color(color)).selected(on)
+        };
+        let shuffled = state.shuffle;
+        let (repeat_icon, repeat_tip, next_repeat) = match state.repeat {
+            Repeat::Off => (IconName::Repeat, "Repeat is off", Repeat::All),
+            Repeat::All => (IconName::Repeat, "Repeating the queue", Repeat::One),
+            Repeat::One => (IconName::Repeat1, "Repeating this song", Repeat::Off),
+        };
+
         let controls = h_flex()
             .justify_center()
             .gap_2()
+            .child(
+                mode("shuffle-mode", IconName::Shuffle, shuffled)
+                    .tooltip(if shuffled { "Shuffle is on" } else { "Shuffle is off" })
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.send(Command::SetShuffle { enabled: !shuffled }, cx)),
+                    ),
+            )
             .child(
                 Button::new("previous")
                     .ghost()
@@ -84,7 +107,10 @@ impl Shell {
                     .tooltip("Next (Ctrl+→)")
                     .disabled(empty)
                     .on_click(cx.listener(|this, _, _, cx| this.send(Command::Next, cx))),
-            );
+            )
+            .child(mode("repeat-mode", repeat_icon, state.repeat != Repeat::Off).tooltip(repeat_tip).on_click(
+                cx.listener(move |this, _, _, cx| this.send(Command::SetRepeat { repeat: next_repeat }, cx)),
+            ));
 
         let seek = h_flex()
             .gap_3()
@@ -118,6 +144,7 @@ impl Shell {
             .child(Checkbox::new("bit-perfect").label("Bit-perfect").checked(state.bit_perfect).on_change(
                 cx.listener(|this, enabled: &bool, _, cx| this.send(Command::SetBitPerfect { enabled: *enabled }, cx)),
             ))
+            .child(outputs)
             .child(Icon::new(IconName::Volume2).text_color(muted))
             .child(
                 div()
@@ -135,5 +162,59 @@ impl Shell {
             .child(now)
             .child(v_flex().flex_1().min_w_0().gap_1().child(controls).child(seek))
             .child(side)
+    }
+
+    /// The button that picks where the sound goes.
+    fn outputs(&self, cx: &mut Context<Self>) -> Popover {
+        let (store, shell) = (self.store.clone(), cx.entity());
+        Popover::new("output")
+            .anchor(Anchor::BottomRight)
+            .open(self.outputs_open)
+            .on_open_change(cx.listener(|this, open: &bool, _, cx| this.show_outputs(*open, cx)))
+            .trigger(Button::new("output-device").ghost().small().icon(IconName::Speaker).tooltip("Output device"))
+            .content(move |_, _, cx| {
+                let shared = store.read(cx);
+                let chosen = shared.state.device.clone();
+                let row = |id: Option<String>, name: String| {
+                    let (store, shell) = (store.clone(), shell.clone());
+                    let on = id == chosen;
+                    let key = ElementId::Name(format!("output-{}", id.as_deref().unwrap_or_default()).into());
+                    Button::new(key)
+                        .ghost()
+                        .small()
+                        .selected(on)
+                        .icon(Icon::new(IconName::Check).text_color(cx.theme().link.opacity(if on { 1. } else { 0. })))
+                        .label(name)
+                        .on_click(move |_, _, cx| {
+                            store::send(&store, Command::SetDevice { id: id.clone() }, cx);
+                            shell.update(cx, |this, cx| this.show_outputs(false, cx));
+                        })
+                };
+                let found = shared.devices.as_deref();
+                let missing = chosen
+                    .clone()
+                    .filter(|id| found.is_some_and(|devices| devices.iter().all(|device| device.id != *id)));
+                v_flex()
+                    .id("outputs")
+                    .w_80()
+                    .max_h_64()
+                    .overflow_y_scroll()
+                    .items_start()
+                    .gap_1()
+                    .child(row(None, "System default".into()))
+                    .children(found.unwrap_or_default().iter().map(|d| row(Some(d.id.clone()), d.name.clone())))
+                    .children(missing.map(|id| row(Some(id), "Chosen device (not connected)".into())))
+                    .children(found.is_none().then(|| {
+                        div().px_2().text_xs().text_color(cx.theme().muted_foreground).child("Looking for devices…")
+                    }))
+            })
+    }
+
+    fn show_outputs(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.outputs_open = open;
+        if open {
+            self.store.update(cx, |store, cx| store.find_devices(cx));
+        }
+        cx.notify();
     }
 }

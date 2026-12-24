@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Added
+- Repeat the queue or one song, and a shuffle mode that can be turned off again.
+- **Play next**, and reordering the queue.
+- The queue and position come back after a restart, paused where you left off.
+- WAV, AIFF, Ogg Vorbis and Opus files. Building now needs `cmake`.
+- A choice of output device. With bit-perfect on, a chosen device that is missing is never
+  replaced by another, so nothing plays at full volume through the wrong speakers.
+
+The new buttons are in the 3.0 window; the current window and the Omarchy dropdown play the new
+formats and keep their queue, without these controls.
+
 ### Fixed
 - Large libraries load and start playing at once. With 10,000 tracks, both took about two
   seconds.

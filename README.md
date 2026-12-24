@@ -11,7 +11,8 @@ untouched.
 
 ## Features
 
-- Plays FLAC, MP3, MP4 and M4A, at the native sample rate, with a bit-perfect option
+- Plays FLAC, MP3, MP4, M4A, WAV, AIFF, Ogg Vorbis and Opus at the native sample rate, with a
+  bit-perfect option and a choice of output device
 - Albums, artists, playlists, queue and video
 - Synced lyrics, from your own files or [LRCLIB](https://lrclib.net)
 - Tray menu and media keys; an optional bar dropdown for Omarchy

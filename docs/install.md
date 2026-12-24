@@ -46,7 +46,7 @@ It downloads the release's built program, so nothing is compiled. It needs `base
 ## From source
 
 To build and install for the current user only (no sudo), run this from the top of the
-checkout. It needs [mise](https://mise.jdx.dev), Rust 1.92+, `clang`, `pkgconf` and the
+checkout. It needs [mise](https://mise.jdx.dev), Rust 1.92+, `clang`, `cmake`, `pkgconf` and the
 libraries listed below:
 
 ```bash
@@ -57,7 +57,7 @@ libraries listed below:
 
 ```bash
 sudo pacman -S --needed webkit2gtk-4.1 gtk3 libpipewire alsa-lib dbus
-./scripts/build-binaries.sh                        # needs Rust 1.92+, Node.js, clang, pkgconf
+./scripts/build-binaries.sh                        # needs Rust 1.92+, Node.js, clang, cmake, pkgconf
 ./dist/omamusic-linux-x86_64
 ```
 
