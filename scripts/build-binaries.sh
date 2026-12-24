@@ -3,7 +3,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-(cd ui && npm ci --no-fund --no-audit && npm run build)
 # Keep the builder's home directory out of the shipped binaries.
 export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build"
 export CFLAGS="${CFLAGS:-} -ffile-prefix-map=$HOME=/build"

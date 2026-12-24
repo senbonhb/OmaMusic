@@ -7,6 +7,7 @@ use omamusic_protocol::{Command, PlayerState, Response, Track};
 
 use super::ipc::quit;
 use crate::audio::engine::{Handle, Request};
+use crate::audio::output;
 use crate::discover::Discover;
 use crate::import::{self, Importer};
 use crate::library::Library;
@@ -51,6 +52,15 @@ pub(super) fn execute(
         Command::EnqueueTracks { ids } => Request::Enqueue(library.tracks_by_id(&ids)?),
         Command::Jump { index } => Request::Jump(index),
         Command::Remove { index } => Request::Remove(index),
+        Command::PlayNext { ids } => Request::PlayNext(library.tracks_by_id(&ids)?),
+        Command::Move { from, to } => Request::Move(from, to),
+        Command::SetRepeat { repeat } => Request::Repeat(repeat),
+        Command::SetShuffle { enabled } => Request::Shuffle(enabled),
+        Command::SetDevice { id } => Request::Device(id),
+        Command::Devices => {
+            let devices = Some(output::devices());
+            return Ok(Response { devices, ..success(engine.call(Request::Status)?, None) });
+        }
         Command::Pause => Request::Pause,
         Command::Toggle => Request::Toggle,
         Command::Stop => Request::Stop,
@@ -128,7 +138,7 @@ pub(super) fn execute(
         }
         Command::Quit => {
             quit();
-            Request::Stop
+            Request::Shutdown
         }
     };
     Ok(success(engine.call(request)?, warning))
@@ -151,9 +161,9 @@ fn probe_all(paths: &[String], library: &Library) -> (Vec<Track>, Option<String>
 }
 
 pub(super) fn success(state: PlayerState, message: Option<String>) -> Response {
-    Response { ok: true, message, state: Some(state), library: None, lyrics: None, found: None }
+    Response { ok: true, message, state: Some(state), library: None, lyrics: None, found: None, devices: None }
 }
 
 pub(super) fn failure(message: String) -> Response {
-    Response { ok: false, message: Some(message), state: None, library: None, lyrics: None, found: None }
+    Response { ok: false, message: Some(message), state: None, library: None, lyrics: None, found: None, devices: None }
 }

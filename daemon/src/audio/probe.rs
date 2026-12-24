@@ -7,7 +7,7 @@ use omamusic_protocol::{QualityTag, Track};
 
 use crate::audio::decode::Source;
 
-pub const ALLOWED_EXTENSIONS: [&str; 4] = ["flac", "mp3", "mp4", "m4a"];
+pub const ALLOWED_EXTENSIONS: [&str; 10] = ["flac", "mp3", "mp4", "m4a", "wav", "aif", "aiff", "ogg", "oga", "opus"];
 
 pub fn is_allowed(path: &Path) -> bool {
     path.extension()
@@ -35,10 +35,10 @@ mod tests {
 
     #[test]
     fn extension_allowlist() {
-        for ok in ["a.flac", "a.MP3", "/x/y.Mp4", "a.M4a"] {
+        for ok in ["a.flac", "a.MP3", "/x/y.Mp4", "a.M4a", "a.wav", "a.AIFF", "a.ogg", "a.opus"] {
             assert!(is_allowed(Path::new(ok)), "{ok}");
         }
-        for no in ["a.wav", "a.ogg", "a", "flac", "a.flac.txt"] {
+        for no in ["a.wma", "a.ape", "a", "flac", "a.flac.txt"] {
             assert!(!is_allowed(Path::new(no)), "{no}");
         }
     }

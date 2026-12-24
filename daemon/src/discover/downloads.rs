@@ -11,7 +11,8 @@ use super::Discover;
 use super::results::{Hit, safe_name};
 use super::share::free_path;
 use crate::audio::probe::probe;
-use crate::library::{Library, music_dir};
+use crate::library::Library;
+use crate::paths::music_dir;
 
 const MAX_ACTIVE: usize = 200;
 

@@ -1,5 +1,5 @@
-//! Loopback-only HTTP server for the active `.mp4`, because WebKitGTK cannot
-//! play `<video>` through Tauri's asset protocol.
+//! Loopback-only HTTP server for the active `.mp4`, which the Omarchy bar dropdown
+//! plays in its panel.
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};

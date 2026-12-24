@@ -6,30 +6,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Only this project's Node: leave the user's other mise tools alone.
-mise install node
-(cd ui && export MISE_EXEC_AUTO_INSTALL=false &&
-  mise exec -- npm ci --no-fund --no-audit && mise exec -- npm run build)
-cargo build --release
+cargo build --locked --release
 
 for bin in omamusic omamusicd; do
   install -Dm755 "target/release/$bin" "$HOME/.local/bin/$bin"
 done
-install -Dm644 app/icons/icon.png \
+install -Dm644 assets/icons/icon.png \
   "$HOME/.local/share/icons/hicolor/256x256/apps/omamusic.png"
-install -Dm644 app/icons/icon.svg \
+install -Dm644 assets/icons/icon.svg \
   "$HOME/.local/share/icons/hicolor/scalable/apps/omamusic.svg"
 mkdir -p "$HOME/.local/share/applications"
-cat > "$HOME/.local/share/applications/omamusic.desktop" <<DESKTOP
-[Desktop Entry]
-Type=Application
-Name=OmaMusic
-Comment=Local lossless music player
-Exec=$HOME/.local/bin/omamusic
-Icon=omamusic
-Categories=AudioVideo;Audio;Player;
-Terminal=false
-DESKTOP
+# The launcher may not have ~/.local/bin on its PATH.
+sed "s|^Exec=.*|Exec=$HOME/.local/bin/omamusic|" packaging/linux/omamusic.desktop \
+  > "$HOME/.local/share/applications/omamusic.desktop"
 # Omarchy bar dropdown: a real copy, since plugin folders may not contain symlinks.
 if command -v omarchy >/dev/null; then
   plugin=$HOME/.config/omarchy/plugins/senbon.omamusic

@@ -1,0 +1,21 @@
+# The window.
+[package]
+name = "omamusic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+omamusic-protocol.workspace = true
+# The window runs the daemon itself when no `omamusicd` is beside it, so `cargo run` is the whole app.
+omamusicd.workspace = true
+gpui-kit.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+async-channel.workspace = true
+fastrand.workspace = true
+image.workspace = true
+rusqlite.workspace = true

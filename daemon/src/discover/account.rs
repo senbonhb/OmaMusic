@@ -3,11 +3,12 @@
 //! signs in.
 
 use std::io::Write;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
 use soulseek_rs::{Client, ClientSettings, PeerAddress, SoulseekRs};
+
+use crate::paths::{Kind, app_dir};
 
 const ADJECTIVES: [&str; 10] =
     ["quiet", "warm", "analog", "deep", "crisp", "silver", "velvet", "neon", "mono", "clear"];
@@ -29,11 +30,7 @@ pub struct Saved {
 }
 
 pub fn path() -> Result<PathBuf> {
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-        .context("HOME is not set")?;
-    Ok(config.join("omamusic/soulseek.toml"))
+    Ok(app_dir(Kind::Config)?.join("soulseek.toml"))
 }
 
 /// A missing or unreadable file means switched off.
@@ -59,9 +56,15 @@ pub fn save(path: &Path, saved: &Saved) -> Result<()> {
         text += &format!("username = \"{}\"\npassword = \"{}\"\n", c.username, c.password);
     }
     std::fs::create_dir_all(path.parent().context("no config folder")?)?;
-    let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    // Windows has no file modes; the user's profile is private already.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(path)?;
     // The mode above only applies to a new file.
-    file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    #[cfg(unix)]
+    file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
     file.write_all(text.as_bytes())?;
     Ok(())
 }
@@ -174,7 +177,11 @@ mod tests {
         let saved = Saved { enabled: true, credentials: Some(generate().unwrap()) };
         save(&file, &saved).unwrap();
         assert_eq!(load(&file), saved);
-        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        }
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 }

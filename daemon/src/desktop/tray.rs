@@ -195,7 +195,7 @@ impl ksni::Tray for Tray {
             item("Open OmaMusic", "multimedia-player", true, |_| open_window()),
             item("Quit OmaMusic", "application-exit", true, |t| {
                 // Silence at once; the process takes a moment to close its clients.
-                t.send(Request::Stop);
+                t.send(Request::Shutdown);
                 crate::server::ipc::quit();
             }),
         ]);

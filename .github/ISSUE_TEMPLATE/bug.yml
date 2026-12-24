@@ -1,0 +1,27 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened
+      description: And what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: OmaMusic version and package
+      placeholder: 3.0.0, deb
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: System and desktop
+      placeholder: Fedora 43, GNOME, Wayland
+    validations:
+      required: true

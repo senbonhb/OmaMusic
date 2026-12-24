@@ -9,12 +9,18 @@ use omamusic_protocol::Track;
 
 use super::Library;
 use crate::audio::probe::probe;
+use crate::paths::hide_console;
 
 impl Library {
     /// Probes the stream, then adds tags and cover art.
     pub(super) fn read_track(&self, path: &Path) -> Result<Track> {
         let mut track = probe(path)?;
-        match lofty::read_from_path(path) {
+        // Goes by the content when the extension is unfamiliar, such as `.oga`.
+        let tags = lofty::probe::Probe::open(path).and_then(|probe| match probe.file_type() {
+            Some(_) => probe.read(),
+            None => probe.guess_file_type()?.read(),
+        });
+        match tags {
             Ok(file) => {
                 if let Some(tag) = file.primary_tag().or_else(|| file.first_tag()) {
                     let text = |v: Option<std::borrow::Cow<'_, str>>| {
@@ -45,6 +51,13 @@ impl Library {
                 track.art_path = self.cache_art(&data);
             }
         }
+        // A line break in a name or a tag would break the row it is shown in.
+        let texts = [&mut track.artist, &mut track.album, &mut track.album_artist];
+        for text in texts.into_iter().flatten().chain([&mut track.title]) {
+            if text.contains(char::is_control) {
+                *text = text.replace(char::is_control, " ");
+            }
+        }
         Ok(track)
     }
 
@@ -64,7 +77,8 @@ impl Library {
 
     /// First video frame, if `ffmpeg` is installed.
     fn poster(&self, path: &Path) -> Option<String> {
-        let out = std::process::Command::new("ffmpeg")
+        let mut command = std::process::Command::new("ffmpeg");
+        let out = hide_console(&mut command)
             .args(["-nostdin", "-loglevel", "error", "-protocol_whitelist", "file", "-i"])
             .arg(path)
             .args(["-map", "0:v:0", "-frames:v", "1", "-vf", "scale='min(640,iw)':-2"])

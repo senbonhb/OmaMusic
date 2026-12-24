@@ -17,7 +17,8 @@ use std::sync::{Arc, Mutex};
 use anyhow::{Context, Result, bail};
 use omamusic_protocol::ImportStatus;
 
-use crate::library::{Library, music_dir};
+use crate::library::Library;
+use crate::paths::music_dir;
 use fetch::{download, find_on_youtube};
 use job::{Job, Wanted};
 use link::Link;

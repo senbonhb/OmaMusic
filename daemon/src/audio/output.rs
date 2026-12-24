@@ -7,7 +7,20 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SizedSample};
+use omamusic_protocol::OutputDevice;
 use rtrb::{Consumer, Producer, RingBuffer};
+
+/// There is nothing to play through, so no other song would fare better.
+#[derive(Debug)]
+pub struct NoDevice(&'static str);
+
+impl std::fmt::Display for NoDevice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for NoDevice {}
 
 /// State shared with the audio callback. Lock-free only.
 #[derive(Default)]
@@ -61,24 +74,41 @@ pub struct Output {
     pub rate: u32,
     pub channels: u16,
     frames_written: u64,
+    /// The chosen device was missing and the default one is used.
+    pub fell_back: bool,
 }
 
 impl Output {
-    /// Builds a stopped stream; fill it, then call `set_paused(false)`.
-    pub fn open(rate: u32, channels: u16) -> Result<Self> {
+    /// Builds a stopped stream; fill it, then call `set_paused(false)`. `device`
+    /// is an [`OutputDevice::id`]; if it is missing, `fallback` allows the default.
+    pub fn open(rate: u32, channels: u16, device: Option<&str>, fallback: bool) -> Result<Self> {
         // One second of headroom between decoder and callback.
         let (producer, consumer) = RingBuffer::new(rate as usize * usize::from(channels));
         let shared = Arc::new(Shared::default());
         shared.paused.store(true, Relaxed);
         let renderer = Renderer { consumer, shared: shared.clone(), channels: channels.into() };
 
+        let mut fell_back = false;
         let stream = if std::env::var_os("OMAMUSIC_OUTPUT").is_some_and(|v| v == "null") {
             spawn_null_sink(renderer, rate);
             None
         } else {
-            Some(build_stream(renderer, rate, channels)?)
+            let host = host();
+            let chosen = device
+                .and_then(|id| host.output_devices().ok()?.find(|d| d.id().is_ok_and(|found| found.to_string() == id)));
+            if device.is_some() && chosen.is_none() {
+                if !fallback {
+                    return Err(NoDevice("the chosen output device is not connected; pick another in Settings").into());
+                }
+                fell_back = true;
+            }
+            let device = match chosen {
+                Some(device) => device,
+                None => host.default_output_device().ok_or(NoDevice("no audio output device"))?,
+            };
+            Some(build_stream(&device, renderer, rate, channels)?)
         };
-        Ok(Output { stream, producer, shared, rate, channels, frames_written: 0 })
+        Ok(Output { stream, producer, shared, rate, channels, frames_written: 0, fell_back })
     }
 
     /// Queues as many whole frames as fit and returns the number of samples taken.
@@ -145,19 +175,63 @@ fn spawn_null_sink(mut renderer: Renderer, rate: u32) {
     });
 }
 
-fn build_stream(renderer: Renderer, rate: u32, channels: u16) -> Result<cpal::Stream> {
-    let host = cpal::host_from_id(cpal::HostId::PipeWire).unwrap_or_else(|e| {
+fn host() -> cpal::Host {
+    #[cfg(target_os = "linux")]
+    return cpal::host_from_id(cpal::HostId::PipeWire).unwrap_or_else(|e| {
         eprintln!("PipeWire host unavailable ({e}); using the default host");
         cpal::default_host()
     });
-    let device = host.default_output_device().context("no audio output device")?;
+    #[cfg(not(target_os = "linux"))]
+    cpal::default_host()
+}
+
+/// Where sound can be sent, not counting "whatever the default is".
+pub fn devices() -> Vec<OutputDevice> {
+    let host = host();
+    #[cfg(target_os = "linux")]
+    let pipewire = host.id() == cpal::HostId::PipeWire;
+    #[cfg(not(target_os = "linux"))]
+    let pipewire = false;
+    #[cfg(target_os = "linux")]
+    let alsa = host.id() == cpal::HostId::Alsa;
+    #[cfg(not(target_os = "linux"))]
+    let alsa = false;
+    let found = match host.output_devices() {
+        Ok(found) => found,
+        Err(e) => {
+            eprintln!("cannot list audio devices: {e}");
+            return Vec::new();
+        }
+    };
+    found
+        .filter_map(|device| {
+            let id = device.id().ok()?.to_string();
+            let description = device.description().ok()?;
+            // ALSA also lists its plugins; only a card's own entries are places to send sound.
+            let direct = id.starts_with("alsa:hw:");
+            if alsa && !direct && !id.starts_with("alsa:plughw:") {
+                return None;
+            }
+            // PipeWire also lists other programs' streams as outputs, and stand-ins for the default.
+            if pipewire && (description.direction() != cpal::DeviceDirection::Duplex || id.ends_with(":sink_default")) {
+                return None;
+            }
+            // The card's two entries share a name; `hw:` is the one without conversions.
+            let name = description.name().lines().next().unwrap_or_default();
+            let name = if direct { format!("{name} (direct)") } else { name.to_string() };
+            Some(OutputDevice { id, name })
+        })
+        .collect()
+}
+
+fn build_stream(device: &cpal::Device, renderer: Renderer, rate: u32, channels: u16) -> Result<cpal::Stream> {
     let config = cpal::StreamConfig { channels, sample_rate: rate, buffer_size: cpal::BufferSize::Default };
 
     // 32-bit integer carries 16/24/32-bit sources exactly; float is the fallback.
     let supports_i32 = device
         .supported_output_configs()
         .is_ok_and(|mut configs| configs.any(|c| c.sample_format() == cpal::SampleFormat::I32));
-    if supports_i32 { build::<i32>(&device, config, renderer) } else { build::<f32>(&device, config, renderer) }
+    if supports_i32 { build::<i32>(device, config, renderer) } else { build::<f32>(device, config, renderer) }
 }
 
 fn build<T: SizedSample + FromSample<i32>>(

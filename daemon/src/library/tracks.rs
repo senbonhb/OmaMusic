@@ -15,16 +15,20 @@ const COLUMNS: &str = "id, path, title, artist, album, album_artist, track_no, d
         AND s.art_path IS NOT NULL AND s.has_video = 0 ORDER BY s.path LIMIT 1))";
 
 impl Library {
-    /// The indexed entry for `path`, or a freshly read one for files outside the library.
-    pub fn track_for(&self, path: &Path) -> Result<Track> {
-        let found = self
+    /// The entry for `path` in the library, whether or not the file can be reached right now.
+    pub fn indexed(&self, path: &Path) -> Result<Option<Track>> {
+        Ok(self
             .0
             .db
             .lock()
             .unwrap()
             .query_row(&format!("SELECT {COLUMNS} FROM tracks WHERE path = ?1"), [path.to_string_lossy()], row_to_track)
-            .optional()?;
-        match found {
+            .optional()?)
+    }
+
+    /// The indexed entry for `path`, or a freshly read one for files outside the library.
+    pub fn track_for(&self, path: &Path) -> Result<Track> {
+        match self.indexed(path)? {
             Some(track) if path.is_file() => Ok(track),
             _ => self.read_track(path),
         }
@@ -87,4 +91,20 @@ fn row_to_track(r: &Row) -> rusqlite::Result<Track> {
         art_path: r.get(15)?,
         video_url: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Without the index every coverless track scans the whole table, which takes
+    /// seconds in a large library.
+    #[test]
+    fn borrowing_album_art_does_not_scan_the_library() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(super::super::SCHEMA).unwrap();
+        let mut query = db.prepare(&format!("EXPLAIN QUERY PLAN SELECT {COLUMNS} FROM tracks WHERE id = 1")).unwrap();
+        let plan: Vec<String> = query.query_map([], |r| r.get(3)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+        assert!(plan.iter().any(|step| step.contains("tracks_album_art")), "{plan:?}");
+    }
 }
