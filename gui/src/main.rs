@@ -1,4 +1,4 @@
-//! The 3.0 window: a gpui-kit client of `omamusicd`, see docs/ROADMAP.md.
+//! The OmaMusic window: a gpui-kit client of `omamusicd`.
 
 extern crate gpui_kit as gpui;
 
@@ -37,9 +37,11 @@ fn main() {
         return;
     }
     let Some(asks) = instance::claim() else { return };
+    settings::import_old();
     let app = application().with_assets(gpui_kit::assets::AllAssets);
     // Closing the window keeps the program, so it can show again; the tray's Quit ends it.
     app.with_quit_mode(QuitMode::Explicit).run(move |cx| {
+        theme::prepare(cx);
         gpui_kit::init(cx);
         theme::apply(cx);
         shell::bind_keys(cx);
@@ -64,7 +66,8 @@ fn open_window(store: &Entity<store::Store>, cx: &mut App) {
         window_bounds: Some(WindowBounds::centered(None, size(px(1100.), px(720.)), cx)),
         window_min_size: Some(size(px(720.), px(480.))),
         titlebar: Some(TitlebarOptions { title: Some("OmaMusic".into()), ..Default::default() }),
-        app_id: Some("omamusic-trial".into()),
+        // The desktop entry's name, which is how a panel finds the icon.
+        app_id: Some("omamusic".into()),
         ..Default::default()
     };
     let store = store.clone();

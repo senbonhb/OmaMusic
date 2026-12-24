@@ -40,19 +40,19 @@ packages are attached to that run as `linux-packages`, and no release is made.
 
 On each distribution you support:
 
-- Install the package, then open the app from the launcher.
+- Install the package, then open the app from the launcher; its icon shows in the panel.
 - Add a folder; play FLAC, MP3, MP4, M4A, WAV, AIFF, Ogg Vorbis and Opus, including a mono file
   (check both speakers).
 - Choose an output device, unplug it, and press play.
 - Seek, change volume, skip, and use the media keys and tray menu.
-- Close the window: music continues. Quit: it stops.
+- Add a folder with the picker, and open a video.
+- Close the window: music continues. Open it again from the tray. Quit: it stops.
 - Upgrade over the last release: library, playlists and settings are still there.
 
 ## Release
 
-1. Set the version in `Cargo.toml`, `app/tauri.conf.json`, `ui/package.json`,
-   `plugin/manifest.json` and, for a stable version, `packaging/arch/PKGBUILD`. Run `cargo check`
-   and `npm install --package-lock-only` in `ui/` to update the lock files.
+1. Set the version in `Cargo.toml`, `plugin/manifest.json` and, for a stable version,
+   `packaging/arch/PKGBUILD`. Run `cargo check` to update the lock file.
 2. Move the CHANGELOG's *Unreleased* notes under the new version.
 3. Run `./scripts/check-version.sh v3.0.0`, with the version you are releasing.
 4. Commit, then tag and push:
@@ -64,6 +64,6 @@ On each distribution you support:
 
 5. The release workflow builds the packages and makes a draft release. Check it and publish it.
 
-A tag with a `-` makes a draft marked as a pre-release. Package version ordering for
-pre-releases is not set up yet (`.deb` and `.rpm` need `~` in place of `-`), so do not give
-pre-release packages to other people until it is.
+A tag with a `-` makes a draft marked as a pre-release. Its packages carry a version that sorts
+before the final one (`3.0.0~beta.1` for deb and rpm, `3.0.0beta.1` for Arch), so they upgrade to
+it normally.

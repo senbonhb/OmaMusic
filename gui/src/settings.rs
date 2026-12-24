@@ -1,11 +1,15 @@
 //! Choices the window keeps between runs. Each is a file that is there or not.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use rusqlite::{Connection, OpenFlags};
 
 /// The listener has turned off asking LRCLIB for lyrics.
 pub const LYRICS_OFFLINE: &str = "lyrics-offline";
 /// Search results are shown as tiles.
 pub const DISCOVER_GRID: &str = "discover-grid";
+/// The 2.x window's choices have been brought over.
+const IMPORTED: &str = "imported-2x";
 
 /// The daemon's config folder, or the one under `$OMAMUSIC_HOME` for tests.
 fn file(name: &str) -> Option<PathBuf> {
@@ -14,6 +18,41 @@ fn file(name: &str) -> Option<PathBuf> {
         var("XDG_CONFIG_HOME").or_else(|| var("HOME").map(|home| home.join(".config"))).map(|dir| dir.join("omamusic"))
     });
     folder.map(|folder| folder.join(name))
+}
+
+/// Carries the 2.x window's choices over, once. It kept them in its web view's storage, and
+/// someone who had turned online lyrics off must not find them on again.
+pub fn import_old() {
+    // Tests keep away from the real account.
+    if std::env::var_os("OMAMUSIC_HOME").is_some() || is_set(IMPORTED) {
+        return;
+    }
+    let var = |name| std::env::var_os(name).map(PathBuf::from);
+    let Some(data) = var("XDG_DATA_HOME").or_else(|| var("HOME").map(|home| home.join(".local/share"))) else { return };
+    for (name, on) in old_choices(&data.join("dev.omamusic.desktop/localstorage/tauri_localhost_0.localstorage")) {
+        set(name, on);
+    }
+    set(IMPORTED, true);
+}
+
+fn old_choices(storage: &Path) -> Vec<(&'static str, bool)> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY;
+    let Ok(storage) = Connection::open_with_flags(storage, flags) else { return Vec::new() };
+    // The web view stores text as UTF-16.
+    let read = |key: &str| {
+        let bytes: Vec<u8> =
+            storage.query_row("SELECT value FROM ItemTable WHERE key = ?1", [key], |row| row.get(0)).ok()?;
+        let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes(*pair)).collect();
+        String::from_utf16(&units).ok()
+    };
+    let mut choices = Vec::new();
+    if read("lyrics-offline").is_some_and(|value| value == "true") {
+        choices.push((LYRICS_OFFLINE, true));
+    }
+    if read("discover-view").is_some_and(|value| value == "grid") {
+        choices.push((DISCOVER_GRID, true));
+    }
+    choices
 }
 
 pub fn is_set(name: &str) -> bool {
@@ -31,5 +70,26 @@ pub fn set(name: &str, on: bool) {
         && e.kind() != std::io::ErrorKind::NotFound
     {
         eprintln!("cannot save the setting {name}: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_what_the_old_window_stored() {
+        let path = std::env::temp_dir().join(format!("omamusic-old-{}.localstorage", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        assert!(old_choices(&path).is_empty());
+
+        let storage = Connection::open(&path).unwrap();
+        storage.execute("CREATE TABLE ItemTable (key TEXT UNIQUE, value BLOB)", []).unwrap();
+        for (key, value) in [("lyrics-offline", "true"), ("discover-view", "list")] {
+            let utf16: Vec<u8> = value.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            storage.execute("INSERT INTO ItemTable VALUES (?1, ?2)", (key, utf16)).unwrap();
+        }
+        assert_eq!(old_choices(&path), [(LYRICS_OFFLINE, true)]);
+        std::fs::remove_file(&path).unwrap();
     }
 }

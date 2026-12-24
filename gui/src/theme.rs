@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use gpui_kit::component::{Theme, ThemeMode};
+use gpui_kit::component::{Theme, ThemeMode, ThemeRegistry};
 use gpui_kit::*;
 
 /// For titles: Inter drawn for large sizes.
@@ -26,8 +26,23 @@ fn load_fonts(cx: &mut App) {
     }
 }
 
-pub fn apply(cx: &mut App) {
+/// Must run before `gpui_kit::init`, which looks up the default fixed-width font and ends the
+/// program where neither that nor any font it falls back on is installed. One already chosen
+/// is left alone, and nothing here is shown in a fixed width.
+pub fn prepare(cx: &mut App) {
     load_fonts(cx);
+    let mut theme = Theme::default();
+    theme.mono_font_family = "Inter".into();
+    cx.set_global(theme);
+}
+
+pub fn apply(cx: &mut App) {
+    // A theme made by `prepare` does not have the toolkit's own light and dark ones yet.
+    let registry = ThemeRegistry::global(cx);
+    let (light, dark) = (registry.default_light_theme().clone(), registry.default_dark_theme().clone());
+    let theme = Theme::global_mut(cx);
+    theme.light_theme = light;
+    theme.dark_theme = dark;
     Theme::change(ThemeMode::Dark, None, cx);
     Theme::update(cx, |theme| {
         let (accent, hover, active): (Hsla, Hsla, Hsla) =

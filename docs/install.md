@@ -9,6 +9,18 @@ OmaMusic currently runs on 64-bit Intel/AMD Linux.
 | Fedora | `.rpm` |
 | Other distributions | AppImage |
 
+## What it needs
+
+A GPU driver with Vulkan support. Desktop installs normally have one; in a virtual machine, or if
+the window does not appear, install `mesa-vulkan-drivers` (Debian, Ubuntu, Fedora) or the Vulkan
+driver for your card (Arch). Started from a terminal, OmaMusic says so when this is what is
+missing.
+
+## Upgrading from 2.x
+
+Quit OmaMusic first (tray menu or bar dropdown), then install as below. Your library, playlists
+and settings are kept. The `.deb` and `.rpm` replace the old `oma-music` package.
+
 ## Ubuntu, Debian, Fedora and others
 
 Download a package from the [releases page](https://github.com/senbonhb/OmaMusic/releases):
@@ -21,8 +33,8 @@ chmod +x omamusic-linux-x86_64.AppImage && ./omamusic-linux-x86_64.AppImage   # 
 
 Releases up to v1.1.1 use older file names, such as `OmaMusic_1.1.0_amd64.deb`.
 
-The AppImage still needs the system's PipeWire and ALSA libraries. On GNOME, the tray needs
-the AppIndicator extension.
+The AppImage still needs the system's PipeWire, ALSA, D-Bus and Vulkan libraries. On GNOME, the tray
+needs the AppIndicator extension.
 
 ## Arch-based
 
@@ -45,9 +57,14 @@ It downloads the release's built program, so nothing is compiled. It needs `base
 
 ## From source
 
-To build and install for the current user only (no sudo), run this from the top of the
-checkout. It needs [mise](https://mise.jdx.dev), Rust 1.92+, `clang`, `cmake`, `pkgconf` and the
-libraries listed below:
+It needs Rust 1.100+, `clang`, `cmake`, `pkgconf` and these libraries (Arch names):
+
+```bash
+sudo pacman -S --needed clang cmake pkgconf alsa-lib libpipewire dbus libxcb libxkbcommon \
+  libxkbcommon-x11 wayland vulkan-icd-loader
+```
+
+To build and install for the current user only (no sudo), run this from the top of the checkout:
 
 ```bash
 ./scripts/install.sh                               # installs to ~/.local
@@ -56,17 +73,12 @@ libraries listed below:
 ### Run without installing
 
 ```bash
-sudo pacman -S --needed webkit2gtk-4.1 gtk3 libpipewire alsa-lib dbus
-./scripts/build-binaries.sh                        # needs Rust 1.92+, Node.js, clang, cmake, pkgconf
-./dist/omamusic-linux-x86_64
+cargo run --release -p omamusic
 ```
-
-Keep the two files in `dist/` together: the app starts `omamusicd-linux-x86_64` from its own
-folder.
 
 ## Omarchy bar dropdown (optional)
 
-With a system package, add it for your user:
+With a system package (not the AppImage), add it for your user:
 
 ```bash
 mkdir -p ~/.config/omarchy/plugins

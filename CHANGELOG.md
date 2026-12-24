@@ -1,35 +1,39 @@
 # Changelog
 
-## Unreleased
+## 3.0.0-beta.1
+
+A new window, built with [gpui-kit](https://github.com/longbridge/gpui-kit). Quit OmaMusic before
+upgrading; your library, playlists and settings are kept.
+
+### Changed
+- The window is new: its own pages for Playlists and Queue, and Now Playing over the blurred
+  artwork. It needs a GPU driver with Vulkan support, and no longer WebKitGTK or GStreamer.
+- A video opens in your system's video player. The window has no theater mode.
+- The `.deb` and `.rpm` packages are now called `omamusic`, and replace `oma-music`.
+- Building needs Rust 1.100 and `cmake`, and no longer Node.js.
+- The README is shorter; install and usage instructions are in `docs/`.
+- Added CI, contributing notes, issue templates and written rules for branches and versions.
 
 ### Added
 - Repeat the queue or one song, and a shuffle mode that can be turned off again.
 - **Play next**, and reordering the queue.
 - The queue and position come back after a restart, paused where you left off.
-- WAV, AIFF, Ogg Vorbis and Opus files. Building now needs `cmake`.
-- In the 3.0 window, **Quit OmaMusic** and `Ctrl+Q`, for desktops without a tray.
+- WAV, AIFF, Ogg Vorbis and Opus files.
 - A choice of output device. With bit-perfect on, a chosen device that is missing is never
   replaced by another, so nothing plays at full volume through the wrong speakers.
+- **Quit OmaMusic** in the window, and `Ctrl+Q`, for desktops without a tray.
 
-The new buttons are in the 3.0 window; the current window and the Omarchy dropdown play the new
-formats and keep their queue, without these controls.
+The Omarchy dropdown plays the new formats and keeps its queue, without the new controls.
 
 ### Fixed
 - A music folder on a drive that is not mounted no longer empties the library, playlists and
   queue at the next start.
 - The first scan of a large library takes seconds, not minutes: 50,000 songs went from six and
   a half minutes to 16 seconds.
-- In the 3.0 window, desktops that draw no title bar, GNOME among them, get one with close and
-  maximize buttons, and the last column of the song list is no longer cut off there.
-- Line breaks in a title no longer spill out of its row. Files skipped because their name is not
-  valid text are now named in the log.
 - Large libraries load and start playing at once. With 10,000 tracks, both took about two
   seconds.
-- Tests no longer read the real Soulseek account file.
-
-### Changed
-- The README is shorter; install and usage instructions are in `docs/`.
-- Added CI, contributing notes, issue templates and written rules for branches and versions.
+- Line breaks in a title no longer spill out of its row. Files skipped because their name is not
+  valid text are now named in the log.
 
 ## 2.0.2
 

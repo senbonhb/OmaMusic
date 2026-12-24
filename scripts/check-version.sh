@@ -14,9 +14,7 @@ fail() {
 [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.[1-9][0-9]*)?$ ]] ||
   fail "Cargo.toml: '$version' is not a version this project uses, see docs/RELEASING.md"
 
-for file in app/tauri.conf.json plugin/manifest.json ui/package.json; do
-  grep -qF "\"version\": \"$version\"" "$file" || fail "$file: expected version $version"
-done
+grep -qF "\"version\": \"$version\"" plugin/manifest.json || fail "plugin/manifest.json: expected version $version"
 
 # Arch versions cannot contain '-', so PKGBUILD follows stable versions only.
 if [[ $version != *-* ]]; then

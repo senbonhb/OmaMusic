@@ -1,4 +1,4 @@
-<img src="app/icons/icon.svg" alt="" width="96">
+<img src="assets/icons/icon.svg" alt="" width="96">
 
 # OmaMusic
 
@@ -8,6 +8,12 @@ untouched.
 [![CI](https://github.com/senbonhb/OmaMusic/actions/workflows/ci.yml/badge.svg)](https://github.com/senbonhb/OmaMusic/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/senbonhb/OmaMusic?label=release)](https://github.com/senbonhb/OmaMusic/releases/latest)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
+
+![The library](docs/screenshots/library.png)
+
+| Albums | Now Playing |
+| --- | --- |
+| ![Albums as a grid of covers](docs/screenshots/albums.png) | ![The current song over its blurred artwork](docs/screenshots/now-playing.png) |
 
 ## Features
 
@@ -24,7 +30,7 @@ Soulseek on.
 
 ## Install
 
-OmaMusic currently runs on 64-bit Intel/AMD Linux. Download a package from the
+OmaMusic currently runs on 64-bit Intel/AMD Linux with a Vulkan-capable GPU driver. Download a package from the
 [latest release](https://github.com/senbonhb/OmaMusic/releases/latest):
 
 | System | File |

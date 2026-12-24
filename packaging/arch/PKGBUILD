@@ -1,4 +1,4 @@
-# Installs the built program from the release tagged v$pkgver. This file is all you need:
+# Installs the built program from the release tagged $_tag. This file is all you need:
 # put it in an empty directory and run `makepkg -si`. The copy attached to a release carries
 # the download's checksum.
 # No GPU driver is listed on purpose. Update the system first (`pacman -Syu`), so the
@@ -6,20 +6,24 @@
 pkgname=omamusic
 pkgver=2.0.2
 pkgrel=1
-pkgdesc="Local lossless music player (FLAC, MP3, MP4, M4A)"
+_tag=v$pkgver
+pkgdesc="Local lossless music player"
 arch=('x86_64')
 url="https://github.com/senbonhb/OmaMusic"
 license=('GPL-3.0-only')
 # Everything the app's features use is required, so none of them is missing after install.
-depends=('alsa-lib' 'dbus' 'gcc-libs' 'glibc' 'gtk3' 'hicolor-icon-theme' 'libpipewire' 'webkit2gtk-4.1'
-         'curl'              # Spotify links and online lyrics
-         'ffmpeg'            # poster frames and YouTube import
-         'nodejs' 'yt-dlp'   # YouTube and Spotify import
-         'gst-plugins-good' 'gst-plugins-bad' 'gst-libav' 'gst-plugin-dav1d')  # video in the window
-optdepends=('qt6-multimedia-ffmpeg: video in the Omarchy bar dropdown')
+depends=('alsa-lib' 'dbus' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'libpipewire' 'libxcb' 'libxkbcommon'
+         'libxkbcommon-x11' 'vulkan-icd-loader' 'wayland'
+         'curl'                # Spotify links and online lyrics
+         'ffmpeg'              # poster frames and YouTube import
+         'nodejs' 'yt-dlp'     # YouTube and Spotify import
+         'xdg-desktop-portal'  # choosing folders
+         'xdg-utils')          # opening videos
+optdepends=('vulkan-driver: needed by the window, if no GPU driver is installed'
+            'qt6-multimedia-ffmpeg: video in the Omarchy bar dropdown')
 # The programs are already built and stripped.
 options=('!strip' '!debug')
-source=("$pkgname-$pkgver.tar.gz::$url/releases/download/v$pkgver/$pkgname-linux-x86_64.tar.gz")
+source=("$pkgname-$pkgver.tar.gz::$url/releases/download/$_tag/$pkgname-linux-x86_64.tar.gz")
 sha256sums=('SKIP')
 
 package() {

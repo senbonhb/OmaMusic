@@ -160,7 +160,6 @@ mod tests {
         unique_songs(tracks).iter().map(|t| t.id).collect()
     }
 
-    // The same cases as scripts/test-grouping.mjs.
     #[test]
     fn reads_the_first_named_artist() {
         assert_eq!(primary_artist("Nelly Furtado, Timbaland"), "Nelly Furtado");

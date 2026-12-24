@@ -67,8 +67,16 @@ impl Backdrop {
 
 impl Render for Backdrop {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        // A little past every edge, to be clipped: stretched this far, a picture's own edge
+        // takes in colours from whatever lies beside it in the graphics memory.
         let layer = |image: Arc<RenderImage>| {
-            img(ImageSource::Render(image)).absolute().top_0().left_0().size_full().object_fit(ObjectFit::Cover)
+            img(ImageSource::Render(image))
+                .absolute()
+                .top(relative(-0.02))
+                .left(relative(-0.02))
+                .w(relative(1.04))
+                .h(relative(1.04))
+                .object_fit(ObjectFit::Cover)
         };
         let fade = Animation::new(motion::CROSSFADE).with_easing(ease_in_out);
         // With no new cover the old one fades away.

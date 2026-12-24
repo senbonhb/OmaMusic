@@ -4,13 +4,23 @@
 
 The app reads `~/Music`; add more folders under **Folders**.
 
-```
-Space  play/pause      ← →  seek 5s      Ctrl+← →  previous/next
-/      search (or Ctrl+F)  Esc  close/clear  Enter  play row
-```
+| Key | Does |
+| --- | --- |
+| `Ctrl+1` to `Ctrl+7` | Library, Albums, Artists, Playlists, Queue, Discover, Folders |
+| `Space` | play or pause |
+| `←` `→` | seek 5 seconds |
+| `Ctrl+←` `Ctrl+→` | previous or next song |
+| `/` or `Ctrl+F` | search |
+| `Enter` | play the selected row |
+| `Delete` | remove the selected row from the queue or a playlist |
+| `Esc` | go back, or close Now Playing |
+| `Ctrl+Q` | quit |
 
-Closing the window keeps the music playing. **Quit OmaMusic** (tray menu or bar dropdown)
-stops everything.
+Click the song in the bottom bar for Now Playing: the artwork, what comes next and the lyrics.
+A song with video has **Open video** there, which pauses it and opens your system's video player.
+
+Closing the window keeps the music playing; open OmaMusic again to get it back. **Quit OmaMusic**
+(bottom of the sidebar, `Ctrl+Q`, the tray menu or the bar dropdown) stops everything.
 
 A music folder that is missing or completely empty is taken for a drive that is not mounted: its
 songs stay in the library and in your playlists. Remove the folder under **Folders** to forget
@@ -24,19 +34,14 @@ No tray icon on Hyprland? The bar draws it, so check that yours has a tray. In W
 `"tray"` to a module list such as `modules-right` in `~/.config/waybar/config.jsonc`, then
 restart Waybar.
 
-The Arch package installs the GStreamer plugins for video. With `install.sh`, install them
-yourself:
-
-```bash
-sudo pacman -S gst-plugins-good gst-plugins-bad gst-libav gst-plugin-dav1d
-```
-
-## Queue
+## Queue and playlists
 
 **Play next** on a song puts it right after the current one; **Add to queue** puts it at the end.
 Shuffle mixes the songs still to come, and turning it off restores their order. Repeat goes
 round the whole queue or one song. The queue and position are kept: after a restart the song is
 paused where you left it.
+
+Make a playlist on the **Playlists** page, then add songs with the `⋯` button on any song.
 
 ## Output device
 
@@ -44,8 +49,6 @@ The speaker button beside the volume chooses where the sound goes; **System defa
 your system. If the chosen device is unplugged, playback pauses. Pressing play then uses the
 default, except with bit-perfect on, where the volume has no effect and another device is never
 substituted.
-
-These controls are in the 3.0 window, see [its notes](../gui/README.md).
 
 ## Lyrics
 
@@ -58,7 +61,7 @@ offline use. LRCLIB is community-run and lyrics are copyrighted; they are for yo
 
 Under **Folders**, paste a link and press **Import**. Songs are saved to
 `~/Music/YouTube/<name>/` or `~/Music/Spotify/<name>/`, and a playlist with the same name
-and order appears in the sidebar. Importing the same link again fetches only new songs;
+and order appears under **Playlists**. Importing the same link again fetches only new songs;
 songs removed from the original leave the playlist but stay on disk.
 
 Imports need these programs, which the Arch package installs; **Cancel** stops one that is running.
