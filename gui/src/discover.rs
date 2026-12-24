@@ -19,7 +19,7 @@ use crate::settings;
 use crate::shell::{ARROWS, Back};
 use crate::store::{self, Changed, Store};
 use crate::theme;
-use crate::widgets::{count, display, empty, format_time, header};
+use crate::widgets::{content_width, count, display, empty, format_time, header};
 
 const ROW: Pixels = px(48.);
 
@@ -274,7 +274,7 @@ impl DiscoverPage {
     }
 
     fn tiles(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let (columns, side) = grid::fit(window.viewport_size().width - self.beside - px(32.));
+        let (columns, side) = grid::fit(content_width(window) - self.beside - px(32.));
         let rows = self.found.len().div_ceil(columns);
         let draw = cx.processor(move |this: &mut Self, range: Range<usize>, _, cx| {
             range

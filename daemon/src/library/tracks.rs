@@ -15,16 +15,20 @@ const COLUMNS: &str = "id, path, title, artist, album, album_artist, track_no, d
         AND s.art_path IS NOT NULL AND s.has_video = 0 ORDER BY s.path LIMIT 1))";
 
 impl Library {
-    /// The indexed entry for `path`, or a freshly read one for files outside the library.
-    pub fn track_for(&self, path: &Path) -> Result<Track> {
-        let found = self
+    /// The entry for `path` in the library, whether or not the file can be reached right now.
+    pub fn indexed(&self, path: &Path) -> Result<Option<Track>> {
+        Ok(self
             .0
             .db
             .lock()
             .unwrap()
             .query_row(&format!("SELECT {COLUMNS} FROM tracks WHERE path = ?1"), [path.to_string_lossy()], row_to_track)
-            .optional()?;
-        match found {
+            .optional()?)
+    }
+
+    /// The indexed entry for `path`, or a freshly read one for files outside the library.
+    pub fn track_for(&self, path: &Path) -> Result<Track> {
+        match self.indexed(path)? {
             Some(track) if path.is_file() => Ok(track),
             _ => self.read_track(path),
         }

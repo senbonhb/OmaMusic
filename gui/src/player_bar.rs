@@ -14,7 +14,7 @@ use crate::motion;
 use crate::shell::{ARROWS, Shell};
 use crate::store;
 use crate::theme;
-use crate::widgets::{artist_of, cover, format_time};
+use crate::widgets::{artist_of, content_width, cover, format_time};
 
 /// Narrower than this and the quality badge goes.
 const BADGE_FROM: Pixels = px(960.);
@@ -133,7 +133,7 @@ impl Shell {
             .children(
                 track
                     .filter(|track| state.state != PlaybackState::Stopped && track.codec != "no audio")
-                    .filter(|_| window.viewport_size().width >= BADGE_FROM)
+                    .filter(|_| content_width(window) >= BADGE_FROM)
                     .map(|track| {
                         Tag::secondary().small().child(match track.quality_tag {
                             QualityTag::Lossless => "LOSSLESS",

@@ -192,6 +192,10 @@ pub fn devices() -> Vec<OutputDevice> {
     let pipewire = host.id() == cpal::HostId::PipeWire;
     #[cfg(not(target_os = "linux"))]
     let pipewire = false;
+    #[cfg(target_os = "linux")]
+    let alsa = host.id() == cpal::HostId::Alsa;
+    #[cfg(not(target_os = "linux"))]
+    let alsa = false;
     let found = match host.output_devices() {
         Ok(found) => found,
         Err(e) => {
@@ -203,15 +207,19 @@ pub fn devices() -> Vec<OutputDevice> {
         .filter_map(|device| {
             let id = device.id().ok()?.to_string();
             let description = device.description().ok()?;
-            // ALSA's sink that throws everything away.
-            if id.ends_with(":null") {
+            // ALSA also lists its plugins; only a card's own entries are places to send sound.
+            let direct = id.starts_with("alsa:hw:");
+            if alsa && !direct && !id.starts_with("alsa:plughw:") {
                 return None;
             }
             // PipeWire also lists other programs' streams as outputs, and stand-ins for the default.
             if pipewire && (description.direction() != cpal::DeviceDirection::Duplex || id.ends_with(":sink_default")) {
                 return None;
             }
-            Some(OutputDevice { id, name: description.name().to_string() })
+            // The card's two entries share a name; `hw:` is the one without conversions.
+            let name = description.name().lines().next().unwrap_or_default();
+            let name = if direct { format!("{name} (direct)") } else { name.to_string() };
+            Some(OutputDevice { id, name })
         })
         .collect()
 }

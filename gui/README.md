@@ -13,13 +13,14 @@ cargo run --release
 
 The window starts its own audio service. A debug build (`cargo run`) does too, but scans large
 libraries slowly. It reads your real library. Closing the window leaves the music playing and the program ready:
-run it again to get the window back, and use the tray's Quit to end it.
+run it again to get the window back. **Quit OmaMusic** at the bottom of the sidebar, `Ctrl+Q` or the
+tray's Quit ends it.
 
 ## What to try
 
 | Where | What |
 |---|---|
-| Anywhere | Ctrl+1 to Ctrl+7 for the pages, `/` or Ctrl+F to search, Space, ← → to seek, Esc to go back |
+| Anywhere | Ctrl+1 to Ctrl+7 for the pages, `/` or Ctrl+F to search, Space, ← → to seek, Esc to go back, Ctrl+Q to quit |
 | Library | Search, All / Video / FLAC, Play, Shuffle, double click a song, Play next, `+` and `⋯` on a row |
 | Albums, Artists | Open a card, go back, check the grid keeps its place |
 | Playlists | Create one, add songs with `⋯`, reorder and remove, Delete playlist (two clicks) |

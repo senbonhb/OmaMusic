@@ -426,18 +426,19 @@ impl Engine {
         }
     }
 
-    /// After a rescan, drops queued files that no longer exist (moved or deleted).
-    /// The one being heard stays until it finishes.
+    /// After a rescan, drops queued files that no longer exist (moved or deleted). Songs the
+    /// library still lists stay: their drive may only be away. So does the one being heard.
     fn prune(&mut self) {
-        let Some(library) = &self.library else { return };
+        let Some(library) = self.library.clone() else { return };
         let revision = library.revision();
         if library.scanning() || revision == self.pruned_rev {
             return;
         }
         self.pruned_rev = revision;
         for index in (0..self.queue.len()).rev() {
-            let audible = self.state != PlaybackState::Stopped && index == self.index;
-            if !audible && !Path::new(&self.queue[index].track.path).exists() {
+            let audible = self.output.is_some() && index == self.index;
+            let path = Path::new(&self.queue[index].track.path);
+            if !audible && !path.exists() && matches!(library.indexed(path), Ok(None)) {
                 self.remove(index);
             }
         }
@@ -476,8 +477,8 @@ impl Engine {
         }
     }
 
-    /// Brings back the last run's queue, paused where it was. Files that are gone
-    /// are left out. The audio device is not opened until play is pressed.
+    /// Brings back the last run's queue, paused where it was. Files that are gone and
+    /// not in the library are left out. The audio device is not opened until play is pressed.
     fn restore(&mut self) {
         let Some(library) = self.library.clone() else { return };
         self.repeat = library.setting("repeat").and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
@@ -489,7 +490,9 @@ impl Engine {
         let mut keys = Vec::with_capacity(saved.paths.len());
         let mut current = None;
         for (at, path) in saved.paths.iter().enumerate() {
-            let Ok(track) = library.track_for(Path::new(path)) else {
+            let path = Path::new(path);
+            let known = library.indexed(path).ok().flatten();
+            let Some(track) = known.or_else(|| library.track_for(path).ok()) else {
                 keys.push(None);
                 continue;
             };

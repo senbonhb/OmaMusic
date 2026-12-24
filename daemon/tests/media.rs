@@ -591,8 +591,51 @@ fn a_stopped_queue_comes_back_on_the_same_song() {
     let music = daemon.socket.with_extension("music");
     std::fs::remove_file(music.join("b.flac")).unwrap();
     let daemon = daemon.restart();
-    let state = daemon.state(Command::Status);
+    // The scan finds the file gone; only then is it dropped.
+    let state = daemon.until("pruned", |s| s.queue.len() == 2);
     assert_eq!((state.queue_index, state.position_ms, titles(&state)), (Some(1), 0, vec!["a".into(), "c".into()]));
+}
+
+/// An unmounted drive leaves its mount point behind, empty. Nothing must be forgotten.
+#[test]
+fn an_emptied_music_folder_keeps_songs_playlists_and_queue() {
+    let (daemon, ids) = with_songs("unmounted", &["a", "b"]);
+    let music = daemon.socket.with_extension("music");
+    let away = daemon.socket.with_extension("away");
+    let _ = std::fs::remove_dir_all(&away);
+    std::fs::create_dir(&away).unwrap();
+    daemon.send(Command::CreatePlaylist { name: "Mix".into() });
+    let list = daemon.send(Command::Library).library.unwrap().playlists[0].id;
+    daemon.send(Command::SetPlaylist { id: list, track_ids: ids.clone() });
+    daemon.send(Command::PlayTracks { ids: ids.clone(), start: 1 });
+    daemon.state(Command::Stop);
+
+    for song in ["a.flac", "b.flac"] {
+        std::fs::rename(music.join(song), away.join(song)).unwrap();
+    }
+    let daemon = daemon.restart();
+    daemon.until("scanned", |s| !s.scanning);
+    let library = daemon.send(Command::Library).library.unwrap();
+    assert_eq!((library.tracks.len(), &library.playlists[0].track_ids), (2, &ids));
+    let state = daemon.state(Command::Status);
+    assert_eq!((state.queue_index, titles(&state)), (Some(1), vec!["a".into(), "b".into()]));
+
+    // Playing what is not there says so and stops; repeating does not make it spin.
+    daemon.send(Command::SetRepeat { repeat: Repeat::All });
+    daemon.send(Command::Play { paths: Vec::new() });
+    let state = daemon.state(Command::Status);
+    assert!(state.error.is_some());
+    assert_eq!(state.state, PlaybackState::Stopped);
+
+    // A name with a line break in it is shown on one line.
+    std::fs::copy(file("cd.flac"), music.join("two\nlines.flac")).unwrap();
+    daemon.send(Command::Rescan);
+    daemon
+        .wait(|| daemon.send(Command::Library).library.unwrap().tracks.iter().any(|t| t.title == "two lines"), "tidy");
+
+    // Taking the folder out of the library is how to forget them.
+    daemon.send(Command::RemoveFolder { path: library.folders[0].clone() });
+    daemon.wait(|| daemon.send(Command::Library).library.unwrap().tracks.is_empty(), "removed");
 }
 
 /// Quitting notes the position first; stopping afterwards would have lost it.

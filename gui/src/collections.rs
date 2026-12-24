@@ -18,7 +18,7 @@ use crate::shell::Back;
 use crate::songs::{Group, albums, artists};
 use crate::store::{self, Changed, Store};
 use crate::track_list::{Rows, TrackList};
-use crate::widgets::{ConfirmButton, count, cover, display, empty, header, play_buttons, summary};
+use crate::widgets::{ConfirmButton, content_width, count, cover, display, empty, header, play_buttons, summary};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Source {
@@ -262,7 +262,7 @@ impl CollectionPage {
             };
             return empty(text, cx).into_any_element();
         }
-        let (columns, side) = grid::fit(window.viewport_size().width - self.beside - px(32.));
+        let (columns, side) = grid::fit(content_width(window) - self.beside - px(32.));
         let rows = self.entries.len().div_ceil(columns);
         let cards = cx.processor(move |this: &mut Self, range: Range<usize>, _, cx| {
             range

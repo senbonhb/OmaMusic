@@ -6,7 +6,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::sidebar::{Sidebar, SidebarGroup, SidebarMenu, SidebarMenuItem};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, TitleBar, h_flex, v_flex};
 use gpui_kit::*;
 use omamusic_protocol::{Command, PlaybackState};
 
@@ -21,7 +21,7 @@ use crate::queue::QueuePage;
 use crate::store::{self, Changed, Store};
 use crate::widgets::display;
 
-actions!(omamusic, [Toggle, Previous, Next, SeekBack, SeekForward, PlaySelected, RemoveSelected, Search, Back]);
+actions!(omamusic, [Toggle, Previous, Next, SeekBack, SeekForward, PlaySelected, RemoveSelected, Search, Back, Quit]);
 
 /// Opens the page at this place in the sidebar.
 #[derive(Clone, PartialEq, Action)]
@@ -55,6 +55,7 @@ pub fn bind_keys(cx: &mut App) {
     }
     cx.bind_keys([
         KeyBinding::new("ctrl-f", Search, Some(CONTEXT)),
+        KeyBinding::new("ctrl-q", Quit, Some(CONTEXT)),
         KeyBinding::new("enter", PlaySelected, Some("DataTable")),
         KeyBinding::new("delete", RemoveSelected, Some("DataTable")),
     ]);
@@ -285,6 +286,15 @@ impl Shell {
     }
 
     /// Whether the focused thing is a page or the window, not a control that Space would press.
+    /// Ends the audio service too, which then tells every window to close.
+    fn quit(&mut self, cx: &mut Context<Self>) {
+        if self.store.read(cx).connected {
+            self.send(Command::Quit, cx);
+        } else {
+            cx.quit();
+        }
+    }
+
     fn space_is_free(&self, window: &Window, cx: &App) -> bool {
         let Some(focused) = window.focused(cx) else { return true };
         let page = match self.page {
@@ -395,11 +405,26 @@ impl Shell {
             .w(SIDEBAR)
             .header(display().px_2().text_lg().child("OmaMusic"))
             .child(SidebarGroup::new("Music").child(SidebarMenu::new().children(items)))
-            .footer(div().px_2().text_xs().text_color(cx.theme().muted_foreground).child(if scanning {
-                "Scanning…"
-            } else {
-                ""
-            }))
+            .footer(
+                v_flex()
+                    .w_full()
+                    .gap_2()
+                    .child(div().px_2().text_xs().text_color(cx.theme().muted_foreground).child(if scanning {
+                        "Scanning…"
+                    } else {
+                        ""
+                    }))
+                    // Closing the window keeps the music playing, and not every desktop has a tray.
+                    .child(
+                        Button::new("quit")
+                            .ghost()
+                            .small()
+                            .icon(IconName::Power)
+                            .label("Quit OmaMusic")
+                            .tooltip("Stop the music and close (Ctrl+Q)")
+                            .on_click(cx.listener(|this, _, _, cx| this.quit(cx))),
+                    ),
+            )
     }
 
     /// A warning or a refusal, until dismissed.
@@ -510,7 +535,10 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &SeekBack, _, cx| this.seek_by(false, cx)))
             .on_action(cx.listener(|this, _: &SeekForward, _, cx| this.seek_by(true, cx)))
             .on_action(cx.listener(|this, _: &Search, window, cx| this.search(window, cx)))
+            .on_action(cx.listener(|this, _: &Quit, _, cx| this.quit(cx)))
             .on_action(cx.listener(|this, &OpenPage(at): &OpenPage, window, cx| this.open(PAGES[at].0, window, cx)))
+            // Some desktops, GNOME among them, leave the title bar to the program.
+            .children(matches!(window.window_decorations(), Decorations::Client { .. }).then(TitleBar::new))
             .children(notice)
             .child(self.middle(cx))
             .child(self.bar(window, cx))

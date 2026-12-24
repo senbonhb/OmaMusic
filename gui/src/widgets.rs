@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::window_paddings;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -77,6 +78,13 @@ pub fn empty(text: impl Into<SharedString>, cx: &App) -> Div {
 /// Text set as a title.
 pub fn display() -> Div {
     div().font_family(theme::DISPLAY).font_weight(FontWeight::BOLD)
+}
+
+/// The width inside the window: without a title bar from the desktop, the window also
+/// holds its own shadow.
+pub fn content_width(window: &Window) -> Pixels {
+    let edges = window_paddings(window);
+    window.viewport_size().width - edges.left - edges.right
 }
 
 /// A page's title, with room for its filters or buttons at the other end.

@@ -13,7 +13,7 @@ use crate::shell::{PlaySelected, RemoveSelected};
 use crate::songs::same_song;
 use crate::store::{self, Changed, Store};
 use crate::theme;
-use crate::widgets::{album_of, artist_of, cover, format_time};
+use crate::widgets::{album_of, artist_of, content_width, cover, format_time};
 
 /// What a list is, which decides what its rows can do.
 #[derive(Clone, PartialEq)]
@@ -304,7 +304,7 @@ impl TrackList {
             playing: false,
             sharing: false,
             empty: "Nothing here.",
-            width: window.viewport_size().width - beside,
+            width: content_width(window) - beside,
         };
         let table =
             cx.new(|cx| TableState::new(delegate, window, cx).col_selectable(false).col_movable(false).sortable(false));
@@ -320,7 +320,7 @@ impl TrackList {
                 }
             }),
             cx.observe_window_bounds(window, move |this: &mut Self, window, cx| {
-                let width = window.viewport_size().width - beside;
+                let width = content_width(window) - beside;
                 this.table.update(cx, |table, cx| {
                     if table.delegate().width != width {
                         table.delegate_mut().width = width;

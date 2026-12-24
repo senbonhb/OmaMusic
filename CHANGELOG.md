@@ -7,6 +7,7 @@
 - **Play next**, and reordering the queue.
 - The queue and position come back after a restart, paused where you left off.
 - WAV, AIFF, Ogg Vorbis and Opus files. Building now needs `cmake`.
+- In the 3.0 window, **Quit OmaMusic** and `Ctrl+Q`, for desktops without a tray.
 - A choice of output device. With bit-perfect on, a chosen device that is missing is never
   replaced by another, so nothing plays at full volume through the wrong speakers.
 
@@ -14,6 +15,14 @@ The new buttons are in the 3.0 window; the current window and the Omarchy dropdo
 formats and keep their queue, without these controls.
 
 ### Fixed
+- A music folder on a drive that is not mounted no longer empties the library, playlists and
+  queue at the next start.
+- The first scan of a large library takes seconds, not minutes: 50,000 songs went from six and
+  a half minutes to 16 seconds.
+- In the 3.0 window, desktops that draw no title bar, GNOME among them, get one with close and
+  maximize buttons, and the last column of the song list is no longer cut off there.
+- Line breaks in a title no longer spill out of its row. Files skipped because their name is not
+  valid text are now named in the log.
 - Large libraries load and start playing at once. With 10,000 tracks, both took about two
   seconds.
 - Tests no longer read the real Soulseek account file.

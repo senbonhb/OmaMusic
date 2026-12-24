@@ -76,7 +76,10 @@ impl Library {
         let file = data.join("library.db");
         let first_run = !file.exists();
         let db = Connection::open(&file)?;
-        db.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
+        // A scan writes a row per song, and syncing the disk after each one takes minutes for a
+        // large library. With WAL, `NORMAL` can lose the last writes to a power cut but cannot
+        // corrupt the database.
+        db.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
         db.execute_batch(SCHEMA)?;
         if first_run && let Some(music) = music_dir().ok().filter(|m| m.is_dir()) {
             db.execute("INSERT INTO folders VALUES (?1)", [music.to_string_lossy()])?;

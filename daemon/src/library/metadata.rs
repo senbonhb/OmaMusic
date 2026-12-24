@@ -51,6 +51,13 @@ impl Library {
                 track.art_path = self.cache_art(&data);
             }
         }
+        // A line break in a name or a tag would break the row it is shown in.
+        let texts = [&mut track.artist, &mut track.album, &mut track.album_artist];
+        for text in texts.into_iter().flatten().chain([&mut track.title]) {
+            if text.contains(char::is_control) {
+                *text = text.replace(char::is_control, " ");
+            }
+        }
         Ok(track)
     }
 

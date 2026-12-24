@@ -28,14 +28,24 @@ impl Library {
         let mut unreadable = Vec::new();
         let mut visited = HashSet::new();
         for folder in &folders {
-            walk(Path::new(folder), &mut visited, &mut files, &mut unreadable);
+            let folder = Path::new(folder);
+            // An unmounted drive leaves its mount point behind, empty. A music folder with
+            // nothing at all in it is taken for that, and nothing under it is forgotten.
+            if std::fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_none()) {
+                unreadable.push(folder.to_path_buf());
+            } else {
+                walk(folder, &mut visited, &mut files, &mut unreadable);
+            }
         }
 
         let mut present = HashSet::new();
         // A cover added or changed beside the music counts as a change too.
         let mut covers: HashMap<PathBuf, String> = HashMap::new();
         for path in files {
-            let Some(text) = path.to_str() else { continue };
+            let Some(text) = path.to_str() else {
+                eprintln!("skipping {}: its name is not valid UTF-8", path.display());
+                continue;
+            };
             let Some(audio) = stamp(&path) else { continue };
             let cover =
                 covers.entry(path.parent().unwrap_or(&path).to_path_buf()).or_insert_with(|| cover_stamp(&path));

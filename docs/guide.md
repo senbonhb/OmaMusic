@@ -12,6 +12,10 @@ Space  play/pause      ← →  seek 5s      Ctrl+← →  previous/next
 Closing the window keeps the music playing. **Quit OmaMusic** (tray menu or bar dropdown)
 stops everything.
 
+A music folder that is missing or completely empty is taken for a drive that is not mounted: its
+songs stay in the library and in your playlists. Remove the folder under **Folders** to forget
+them.
+
 Click the tray icon for the player menu: track details, play controls, seek, volume and
 bit-perfect. It needs a tray that supports StatusNotifierItem: KDE Plasma, Waybar and most
 others do; GNOME needs the AppIndicator extension.
