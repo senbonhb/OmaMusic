@@ -56,7 +56,7 @@ fn wall(width: f32, height: f32) -> Vec<Block> {
             let seed = ((row + 50) * 101 + column + 50) as f32;
             // Ragged, so the hole is not a circle.
             let distance = (column as f32 + 0.5).hypot(row as f32 + 0.5) + (noise(seed) - 0.5) * 1.4;
-            let breaks = (distance < HOLE).then(|| BREAK + distance / HOLE * 620.);
+            let breaks = (distance < HOLE).then_some(BREAK + distance / HOLE * 620.);
             blocks.push(Block { x: column as f32 * BLOCK, y: row as f32 * BLOCK, seed, distance, breaks });
         }
     }
