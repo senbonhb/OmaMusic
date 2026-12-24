@@ -1,12 +1,15 @@
 //! SQLite library of the music found in the chosen folders.
 
+mod history;
 mod import;
 mod metadata;
 mod playlists;
+mod quality;
 mod scan;
 mod settings;
 mod tracks;
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Sender, channel};
@@ -37,7 +40,8 @@ CREATE TABLE IF NOT EXISTS tracks (
     codec TEXT NOT NULL,
     quality_tag TEXT NOT NULL,
     has_video INTEGER NOT NULL,
-    art_path TEXT
+    art_path TEXT,
+    genre TEXT
 );
 -- Tracks without their own cover borrow one from the album; see `tracks::COLUMNS`.
 CREATE INDEX IF NOT EXISTS tracks_album_art ON tracks(album, path) WHERE art_path IS NOT NULL AND has_video = 0;
@@ -47,7 +51,31 @@ CREATE TABLE IF NOT EXISTS playlist_tracks (
     position INTEGER NOT NULL,
     track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
     PRIMARY KEY (playlist_id, position)
-);";
+);
+-- Not tied to `tracks`: a song moved or removed keeps what it was played.
+CREATE TABLE IF NOT EXISTS plays (
+    at INTEGER NOT NULL DEFAULT (unixepoch()),
+    path TEXT NOT NULL,
+    title TEXT NOT NULL,
+    artist TEXT
+);
+CREATE INDEX IF NOT EXISTS plays_at ON plays(at);
+CREATE INDEX IF NOT EXISTS plays_path ON plays(path);
+-- By path, so a rescan or an upgrade keeps them.
+CREATE TABLE IF NOT EXISTS ratings (path TEXT PRIMARY KEY, stars INTEGER NOT NULL);
+-- Each for the version of the file that `stamp` names.
+CREATE TABLE IF NOT EXISTS quality (path TEXT PRIMARY KEY, stamp TEXT NOT NULL, report TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS loudness (path TEXT PRIMARY KEY, stamp TEXT NOT NULL, lufs REAL, peak REAL);";
+
+/// Brings a database from an earlier version up to `SCHEMA`.
+fn upgrade(db: &Connection) -> rusqlite::Result<()> {
+    let has_genre = db.prepare("SELECT 1 FROM pragma_table_info('tracks') WHERE name = 'genre'")?.exists([])?;
+    if !has_genre {
+        // No stamp matches an empty one, so the next scan reads every file again.
+        db.execute_batch("BEGIN; ALTER TABLE tracks ADD COLUMN genre TEXT; UPDATE tracks SET stamp = ''; COMMIT;")?;
+    }
+    Ok(())
+}
 
 enum Job {
     Scan,
@@ -61,6 +89,8 @@ struct Inner {
     revision: AtomicU64,
     scanning: AtomicBool,
     jobs: Sender<Job>,
+    /// Songs about to play whose loudness is not known.
+    wanted: Mutex<VecDeque<String>>,
 }
 
 #[derive(Clone)]
@@ -81,6 +111,7 @@ impl Library {
         // corrupt the database.
         db.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
         db.execute_batch(SCHEMA)?;
+        upgrade(&db)?;
         if first_run && let Some(music) = music_dir().ok().filter(|m| m.is_dir()) {
             db.execute("INSERT INTO folders VALUES (?1)", [music.to_string_lossy()])?;
         }
@@ -92,6 +123,7 @@ impl Library {
             revision: AtomicU64::new(1),
             scanning: AtomicBool::new(true),
             jobs: jobs.clone(),
+            wanted: Mutex::default(),
         }));
 
         let worker = library.clone();
@@ -178,5 +210,23 @@ impl Library {
         self.bump();
         let _ = self.0.jobs.send(Job::Unwatch(path.into()));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_earlier_library_gains_genres_and_is_read_again() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE tracks (path TEXT, stamp TEXT); INSERT INTO tracks VALUES ('a', '1:2');")
+            .unwrap();
+        for _ in 0..2 {
+            upgrade(&db).unwrap();
+        }
+        let row: (String, Option<String>) =
+            db.query_row("SELECT stamp, genre FROM tracks", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(row, (String::new(), None));
     }
 }

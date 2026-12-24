@@ -15,6 +15,7 @@ use crate::audio::engine::{Handle, Request};
 use crate::discover::Discover;
 use crate::import::{self, Importer};
 use crate::library::Library;
+use crate::quality::Analyzer;
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
 
@@ -63,14 +64,16 @@ impl Server {
     pub fn run(self, engine: Handle, library: Library) -> Result<()> {
         let importer = Importer::new(library.clone());
         let discover = Discover::new(library.clone());
+        let analyzer = Analyzer::start(library.clone());
         for stream in self.listener.incoming() {
             let stream = stream?;
             let engine = engine.clone();
             let library = library.clone();
             let importer = importer.clone();
             let discover = discover.clone();
+            let analyzer = analyzer.clone();
             std::thread::spawn(move || {
-                if let Err(e) = serve(stream, &engine, &library, &importer, &discover) {
+                if let Err(e) = serve(stream, &engine, &library, &importer, &discover, &analyzer) {
                     // Clients hanging up is routine.
                     if e.downcast_ref::<std::io::Error>().is_none() {
                         eprintln!("ipc: {e:#}");
@@ -82,7 +85,14 @@ impl Server {
     }
 }
 
-fn serve(stream: Stream, engine: &Handle, library: &Library, importer: &Importer, discover: &Discover) -> Result<()> {
+fn serve(
+    stream: Stream,
+    engine: &Handle,
+    library: &Library,
+    importer: &Importer,
+    discover: &Discover,
+    analyzer: &Analyzer,
+) -> Result<()> {
     let mut writer = stream.try_clone()?;
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
@@ -95,13 +105,14 @@ fn serve(stream: Stream, engine: &Handle, library: &Library, importer: &Importer
             bail!("request line too long");
         }
         match serde_json::from_str::<Command>(&line) {
-            Ok(Command::Subscribe) => return subscribe(&mut writer, engine, importer, discover),
+            Ok(Command::Subscribe) => return subscribe(&mut writer, engine, importer, discover, analyzer),
             Ok(command) => {
-                let mut response =
-                    execute(command, engine, library, importer, discover).unwrap_or_else(|e| failure(format!("{e:#}")));
+                let mut response = execute(command, engine, library, importer, discover, analyzer)
+                    .unwrap_or_else(|e| failure(format!("{e:#}")));
                 if let Some(state) = &mut response.state {
                     state.import = importer.status();
                     state.discover = discover.status();
+                    state.quality = analyzer.status();
                 }
                 send(&mut writer, &response)?;
             }
@@ -110,7 +121,13 @@ fn serve(stream: Stream, engine: &Handle, library: &Library, importer: &Importer
     }
 }
 
-fn subscribe(writer: &mut Stream, engine: &Handle, importer: &Importer, discover: &Discover) -> Result<()> {
+fn subscribe(
+    writer: &mut Stream,
+    engine: &Handle,
+    importer: &Importer,
+    discover: &Discover,
+    analyzer: &Analyzer,
+) -> Result<()> {
     let mut last: Option<PlayerState> = None;
     let mut sent_rev = None;
     let mut quiet = 0;
@@ -122,6 +139,7 @@ fn subscribe(writer: &mut Stream, engine: &Handle, importer: &Importer, discover
         let mut state = engine.call(Request::Status)?;
         state.import = importer.status();
         state.discover = discover.status();
+        state.quality = analyzer.status();
         quiet += 1;
         // The periodic resend notices clients that left while nothing changed.
         if last.as_ref() != Some(&state) || quiet >= 20 {

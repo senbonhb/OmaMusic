@@ -5,29 +5,16 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 use gpui_kit::*;
-use omamusic_protocol::{Command, ImportStatus};
+use omamusic_protocol::Command;
 
 use crate::store::{self, Store};
-use crate::widgets::{ConfirmButton, count, header};
+use crate::widgets::{AAC_NOTICE, ConfirmButton, count, header, import_report};
 
 pub struct FoldersPage {
     store: Entity<Store>,
     url: Entity<InputState>,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
-}
-
-/// An import's progress, or how the last one ended.
-fn progress(status: &ImportStatus) -> String {
-    let ImportStatus { running, name, done, total, failed, error, .. } = status;
-    if *running {
-        return if *total > 0 { format!("{name} · {done} of {total}") } else { "Reading the link…".into() };
-    }
-    if let Some(error) = error {
-        return error.clone();
-    }
-    let saved = done.saturating_sub(failed.len() as u32);
-    format!("{name}: {saved} of {total} {} in your library", if *total == 1 { "song" } else { "songs" })
 }
 
 impl FoldersPage {
@@ -93,30 +80,9 @@ impl FoldersPage {
                 .on_click(cx.listener(|this, _, _, cx| this.import(cx))),
         );
 
-        let report = status.map(|status| {
-            let cancel = running.then(|| {
-                let store = self.store.clone();
-                Button::new("cancel-import")
-                    .outline()
-                    .label("Cancel")
-                    .on_click(move |_, _, cx| store::send(&store, Command::CancelImport, cx))
-            });
-            let skipped = status.failed.iter().map(|line| div().child(format!("Skipped {line}")));
-            v_flex()
-                .gap_2()
-                .text_sm()
-                .text_color(muted)
-                .child(h_flex().gap_2().child(progress(status)).children(cancel))
-                .children(status.note.clone())
-                .child(v_flex().id("skipped").max_h_32().overflow_y_scroll().children(skipped))
-        });
+        let report = status.map(|status| import_report(&self.store, status, cx));
 
-        v_flex().gap_2().child(form).children(report).child(
-            div()
-                .text_xs()
-                .text_color(muted)
-                .child("Audio comes from YouTube as AAC, not lossless. Import only music you have the right to copy."),
-        )
+        v_flex().gap_2().child(form).children(report).child(div().text_xs().text_color(muted).child(AAC_NOTICE))
     }
 }
 

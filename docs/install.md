@@ -73,7 +73,7 @@ To build and install for the current user only (no sudo), run this from the top 
 ### Run without installing
 
 ```bash
-cargo run --release -p omamusic
+cargo build --release && cargo run --release -p omamusic
 ```
 
 ## Omarchy bar dropdown (optional)

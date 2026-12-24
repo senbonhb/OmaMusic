@@ -34,7 +34,22 @@ pub fn request(command: &Command) -> Result<Response, String> {
     send(&mut stream, command)?;
     let mut reply = String::new();
     BufReader::new(stream).read_line(&mut reply).map_err(|e| e.to_string())?;
-    serde_json::from_str(&reply).map_err(|e| format!("bad reply from the audio daemon: {e}"))
+    let mut response: Response =
+        serde_json::from_str(&reply).map_err(|e| format!("bad reply from the audio daemon: {e}"))?;
+    response.message = response.message.map(plain);
+    Ok(response)
+}
+
+/// What the daemon said, in words for the listener.
+fn plain(message: String) -> String {
+    // An older daemon, still running from before, answers a newer command this way.
+    if message.starts_with("bad request: unknown variant") {
+        "The audio service that is running is older than this window. Choose Quit OmaMusic, then \
+         start it again."
+            .into()
+    } else {
+        message
+    }
 }
 
 /// The part of a reply a command's sender reads. The rest carries the whole queue, which there
@@ -51,16 +66,7 @@ pub fn tell(command: &Command) -> Result<Option<String>, String> {
     let mut reply = String::new();
     BufReader::new(stream).read_line(&mut reply).map_err(|e| e.to_string())?;
     let outcome: Outcome = serde_json::from_str(&reply).map_err(|e| format!("bad reply from the audio daemon: {e}"))?;
-    Ok(outcome.message.map(|message| {
-        // An older daemon, still running from before, answers a newer command this way.
-        if message.starts_with("bad request: unknown variant") {
-            "The audio service that is running is older than this window. Choose Quit OmaMusic in its \
-             tray menu, then start this again."
-                .into()
-        } else {
-            message
-        }
-    }))
+    Ok(outcome.message.map(plain))
 }
 
 /// Detached, so it outlives the window.

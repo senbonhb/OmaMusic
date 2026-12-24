@@ -12,7 +12,7 @@ const COLUMNS: &str = "id, path, title, artist, album, album_artist, track_no, d
     duration_ms, sample_rate, bit_depth, codec, quality_tag, has_video, \
     coalesce(art_path, (SELECT s.art_path FROM tracks s WHERE s.album = tracks.album \
         AND coalesce(s.album_artist, s.artist) IS coalesce(tracks.album_artist, tracks.artist) \
-        AND s.art_path IS NOT NULL AND s.has_video = 0 ORDER BY s.path LIMIT 1))";
+        AND s.art_path IS NOT NULL AND s.has_video = 0 ORDER BY s.path LIMIT 1)), genre, (SELECT stars FROM ratings r WHERE r.path = tracks.path)";
 
 impl Library {
     /// The entry for `path` in the library, whether or not the file can be reached right now.
@@ -90,6 +90,8 @@ fn row_to_track(r: &Row) -> rusqlite::Result<Track> {
         has_video: r.get(14)?,
         art_path: r.get(15)?,
         video_url: None,
+        genre: r.get(16)?,
+        rating: r.get(17)?,
     })
 }
 

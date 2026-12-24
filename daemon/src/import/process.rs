@@ -35,6 +35,15 @@ fn stop(id: u32) -> Command {
 
 /// Runs `name`, or the program the variable `stand_in` points to (used by tests).
 pub fn run(name: &str, stand_in: &str, args: &[&str]) -> Result<Output> {
+    start(name, stand_in, args, true)
+}
+
+/// The same, out of `kill`'s reach and without taking the place of a call that is in it.
+pub fn run_aside(name: &str, stand_in: &str, args: &[&str]) -> Result<Output> {
+    start(name, stand_in, args, false)
+}
+
+fn start(name: &str, stand_in: &str, args: &[&str], cancellable: bool) -> Result<Output> {
     let program = std::env::var_os(stand_in).unwrap_or_else(|| name.into());
     let mut command = Command::new(program);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -44,8 +53,12 @@ pub fn run(name: &str, stand_in: &str, args: &[&str]) -> Result<Output> {
         ErrorKind::NotFound => anyhow!("{name} is not installed"),
         _ => anyhow!("cannot run {name}: {e}"),
     })?;
-    RUNNING.store(child.id(), SeqCst);
+    if cancellable {
+        RUNNING.store(child.id(), SeqCst);
+    }
     let out = child.wait_with_output();
-    RUNNING.store(0, SeqCst);
+    if cancellable {
+        RUNNING.store(0, SeqCst);
+    }
     Ok(out?)
 }

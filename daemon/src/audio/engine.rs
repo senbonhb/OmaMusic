@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::audio::decode::Source;
 use crate::audio::output::{NoDevice, Output};
 use crate::library::Library;
+use crate::quality::gain;
 use crate::server::media::MediaServer;
 
 /// Requests carry already-probed tracks so probing never stalls playback.
@@ -37,6 +38,7 @@ pub enum Request {
     Prev,
     Volume(f32),
     BitPerfect(bool),
+    Levelling(bool),
     Status,
 }
 
@@ -58,7 +60,9 @@ pub fn spawn(media: Option<MediaServer>, library: Library) -> Handle {
         .spawn(move || {
             let (volume, bit_perfect) = library.settings();
             let device = library.setting("output_device").filter(|id| !id.is_empty());
-            let mut engine = Engine { media, volume, bit_perfect, device, library: Some(library), ..Engine::default() };
+            let levelling = library.levelling();
+            let mut engine =
+                Engine { media, volume, bit_perfect, levelling, device, library: Some(library), ..Engine::default() };
             engine.restore();
             engine.run(rx)
         })
@@ -73,17 +77,32 @@ struct Segment {
     offset_ms: u64,
 }
 
+/// How much of the current song has been listened to.
+#[derive(Default)]
+struct Heard {
+    key: u64,
+    /// The position last seen.
+    at_ms: u64,
+    ms: u64,
+    counted: bool,
+}
+
+/// A song counts as played once half of it, or this much, has been heard.
+const PLAYED_MS: u64 = 240_000;
+
 struct Decoding {
     source: Source,
     index: usize,
     /// Samples decoded but not yet accepted by the ring.
     pending: Vec<i32>,
     sent: usize,
+    /// What the samples are multiplied by; 1 leaves them untouched.
+    gain: f32,
 }
 
 impl Decoding {
-    fn new(source: Source, index: usize) -> Self {
-        Decoding { source, index, pending: Vec::new(), sent: 0 }
+    fn new(source: Source, index: usize, gain: f32) -> Self {
+        Decoding { source, index, pending: Vec::new(), sent: 0, gain }
     }
 }
 
@@ -121,12 +140,14 @@ struct Engine {
     /// Position to show and to continue from while there is no audio stream.
     held_ms: u64,
     written: Written,
+    heard: Heard,
     quitting: bool,
     /// The audible (or last audible) entry.
     index: usize,
     state: PlaybackState,
     volume: f32,
     bit_perfect: bool,
+    levelling: bool,
     error: Option<String>,
     output: Option<Output>,
     /// Front is audible; later ones are gaplessly queued behind it.
@@ -150,11 +171,13 @@ impl Default for Engine {
             device: None,
             held_ms: 0,
             written: Written::default(),
+            heard: Heard::default(),
             quitting: false,
             index: 0,
             state: PlaybackState::Stopped,
             volume: 1.0,
             bit_perfect: false,
+            levelling: false,
             error: None,
             output: None,
             segments: VecDeque::new(),
@@ -288,6 +311,18 @@ impl Engine {
                 self.bit_perfect = enabled;
                 self.apply_gain();
                 self.save_settings();
+                if self.levelling {
+                    self.refresh_levels();
+                }
+            }
+            Request::Levelling(enabled) => {
+                self.levelling = enabled;
+                if let Some(library) = &self.library {
+                    library.save_setting("levelling", &enabled.to_string());
+                }
+                if !self.bit_perfect {
+                    self.refresh_levels();
+                }
             }
             Request::Status => {}
         }
@@ -593,7 +628,7 @@ impl Engine {
         self.output = Some(output);
         self.index = index;
         self.segments.push_back(Segment { index, start_frame: 0, offset_ms: position_ms });
-        self.decoding = Some(Decoding::new(source, index));
+        self.decoding = Some(Decoding::new(source, index, self.gain_for(index)));
         // Fill the ring before the callback starts pulling.
         self.feed();
         self.state = if paused { PlaybackState::Paused } else { PlaybackState::Playing };
@@ -658,6 +693,30 @@ impl Engine {
         self.state = PlaybackState::Stopped;
     }
 
+    /// The levelling factor for a queue entry. Songs of one album queued together share it.
+    fn gain_for(&self, index: usize) -> f32 {
+        let (true, false, Some(library)) = (self.levelling, self.bit_perfect, &self.library) else { return 1.0 };
+        let Some(track) = self.queue.get(index).map(|e| &e.track) else { return 1.0 };
+        // This song and the next few are measured ahead of the rest of the library.
+        for entry in self.queue.iter().skip(index).take(3) {
+            library.want_loudness(&entry.track.path);
+        }
+        let filed = |t: &Track| (t.album.clone(), t.album_artist.clone().or_else(|| t.artist.clone()));
+        let neighbour =
+            |at: Option<usize>| at.and_then(|at| self.queue.get(at)).is_some_and(|e| filed(&e.track) == filed(track));
+        let as_album = self.natural.is_none()
+            && track.album.is_some()
+            && (neighbour(index.checked_sub(1)) || neighbour(Some(index + 1)));
+        gain::for_track(library, track, as_album)
+    }
+
+    /// Decodes the current song again from where it is, so a change of levelling is heard at once.
+    fn refresh_levels(&mut self) {
+        if self.output.is_some() {
+            self.start(self.index, self.position_ms(), self.state == PlaybackState::Paused);
+        }
+    }
+
     fn apply_gain(&self) {
         if let Some(output) = &self.output {
             output.set_gain(self.volume, self.bit_perfect);
@@ -680,6 +739,7 @@ impl Engine {
             self.segments.pop_front();
             self.index = self.segments[0].index;
         }
+        self.listen();
         self.feed();
         self.prepare_next();
 
@@ -692,6 +752,31 @@ impl Engine {
             } else {
                 self.stop();
                 self.index = 0;
+            }
+        }
+    }
+
+    /// Adds up what has been heard, and records the song once that is enough. A jump by
+    /// seeking adds nothing, and starting it again is another play.
+    fn listen(&mut self) {
+        if self.state != PlaybackState::Playing {
+            return;
+        }
+        let position = self.position_ms();
+        let Some(entry) = self.queue.get(self.index) else { return };
+        if entry.key != self.heard.key || (position < 1000 && position < self.heard.at_ms) {
+            self.heard = Heard { key: entry.key, at_ms: position, ..Heard::default() };
+        }
+        let step = position.saturating_sub(self.heard.at_ms);
+        self.heard.at_ms = position;
+        if step <= 1000 {
+            self.heard.ms += step;
+        }
+        let enough = entry.track.duration_ms.map_or(PLAYED_MS, |duration| (duration / 2).min(PLAYED_MS));
+        if !self.heard.counted && self.heard.ms >= enough.max(1) {
+            self.heard.counted = true;
+            if let Some(library) = &self.library {
+                library.record_play(&entry.track);
             }
         }
     }
@@ -709,7 +794,14 @@ impl Engine {
             match decoding.source.next_chunk() {
                 Ok(Some(chunk)) => {
                     decoding.pending.clear();
-                    decoding.pending.extend_from_slice(chunk);
+                    let gain = decoding.gain;
+                    if gain == 1.0 {
+                        decoding.pending.extend_from_slice(chunk);
+                    } else {
+                        // `as` holds at the ends of the range rather than wrapping.
+                        let louder = |&s: &i32| (f64::from(s) * f64::from(gain)).round() as i32;
+                        decoding.pending.extend(chunk.iter().map(louder));
+                    }
                     decoding.sent = 0;
                 }
                 Ok(None) => {
@@ -751,7 +843,7 @@ impl Engine {
         let Some((index, Ok(source))) = self.next.take() else { return false };
         self.confirm(index, &source);
         self.segments.push_back(Segment { index, start_frame, offset_ms: 0 });
-        self.decoding = Some(Decoding::new(source, index));
+        self.decoding = Some(Decoding::new(source, index, self.gain_for(index)));
         true
     }
 
@@ -776,6 +868,8 @@ impl Engine {
             position_ms: self.position_ms().min(end),
             volume: self.volume,
             bit_perfect: self.bit_perfect,
+            levelling: self.levelling,
+            quality: None,
             queue_index: track.is_some().then_some(self.index),
             track,
             queue: self.queue.iter().map(|e| e.track.clone()).collect(),

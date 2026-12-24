@@ -58,10 +58,22 @@ pub struct Source {
     pre_skip: u64,
     /// The container's length is a guess, so it must not be used to cut audio.
     length_is_guess: bool,
+    /// Packets that would not decode, and were skipped.
+    damaged_packets: u32,
 }
 
 impl Source {
     pub fn open(path: &Path) -> Result<Self> {
+        Source::open_as(path, false)
+    }
+
+    /// Also compares the audio with the file's own checksum, where the format has one; see
+    /// `checksum`.
+    pub fn open_verifying(path: &Path) -> Result<Self> {
+        Source::open_as(path, true)
+    }
+
+    fn open_as(path: &Path, verify: bool) -> Result<Self> {
         if !is_allowed(path) {
             bail!("unsupported file type (only .{})", ALLOWED_EXTENSIONS.join(", ."));
         }
@@ -83,7 +95,9 @@ impl Source {
             .iter()
             .find_map(|t| {
                 let Some(CodecParameters::Audio(params)) = &t.codec_params else { return None };
-                let decoder = CODECS.make_audio_decoder(params, &AudioDecoderOptions::default()).ok()?;
+                let mut options = AudioDecoderOptions::default();
+                options.verify = verify;
+                let decoder = CODECS.make_audio_decoder(params, &options).ok()?;
                 Some((t, params.clone(), decoder))
             })
             .context("no playable audio stream")?;
@@ -110,6 +124,7 @@ impl Source {
             seek_to: None,
             pre_skip: 0,
             length_is_guess: false,
+            damaged_packets: 0,
         };
         if source.track.codec == "opus" {
             // Bytes 10 and 11 of the `OpusHead` header.
@@ -175,11 +190,22 @@ impl Source {
             seek_to: None,
             pre_skip: 0,
             length_is_guess: false,
+            damaged_packets: 0,
         })
     }
 
     pub fn track(&self) -> &Track {
         &self.track
+    }
+
+    pub fn damaged_packets(&self) -> u32 {
+        self.damaged_packets
+    }
+
+    /// Whether what was decoded matches the stored checksum. Call once, after the last chunk
+    /// of a source from `open_verifying`; `None` where there is nothing to compare with.
+    pub fn checksum(&mut self) -> Option<bool> {
+        self.decoder.as_mut()?.finalize().verify_ok
     }
 
     pub fn sample_rate(&self) -> u32 {
@@ -280,7 +306,10 @@ impl Source {
             let decoded = match decoder.decode(&packet) {
                 Ok(decoded) => decoded,
                 // A damaged packet is skipped rather than ending the track.
-                Err(Error::DecodeError(_)) => continue,
+                Err(Error::DecodeError(_)) => {
+                    self.damaged_packets += 1;
+                    continue;
+                }
                 Err(e) => return Err(e.into()),
             };
             if decoded.frames() == 0 {
@@ -328,6 +357,8 @@ fn blank_track(path: &Path, codec: String, has_video: bool) -> Track {
         has_video,
         art_path: None,
         video_url: None,
+        genre: None,
+        rating: None,
     }
 }
 

@@ -22,11 +22,16 @@ untouched.
 - Albums, artists, playlists, queue and video
 - Synced lyrics, from your own files or [LRCLIB](https://lrclib.net)
 - Tray menu and media keys; an optional bar dropdown for Omarchy
-- Import YouTube or Spotify playlists as local files
+- **Discover**: YouTube's top songs by country, downloaded with a click; mixes made from your
+  own library; and a YouTube search
+- Quality check for lossless files, volume levelling and your own listening history
+- Import YouTube or Spotify playlists as local files, and playlists from other players
 - Optional FLAC search and sharing over Soulseek
 
-There is no streaming. The network is used only when you import, look up lyrics or switch
-Soulseek on.
+OmaMusic is local first: your library plays fully offline, and there is no streaming. The
+network is used when you import or download, look up lyrics, open **Discover** or switch
+Soulseek on. Discover is on by default: opening its top songs asks YouTube Music for the chart
+of your country and its cover art.
 
 ## Install
 

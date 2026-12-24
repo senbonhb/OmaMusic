@@ -171,7 +171,9 @@ impl Shell {
             .anchor(Anchor::BottomRight)
             .open(self.outputs_open)
             .on_open_change(cx.listener(|this, open: &bool, _, cx| this.show_outputs(*open, cx)))
-            .trigger(Button::new("output-device").ghost().small().icon(IconName::Speaker).tooltip("Output device"))
+            .trigger(
+                Button::new("output-device").ghost().small().icon(IconName::Speaker).tooltip("Output and levelling"),
+            )
             .content(move |_, _, cx| {
                 let shared = store.read(cx);
                 let chosen = shared.state.device.clone();
@@ -191,6 +193,15 @@ impl Shell {
                         })
                 };
                 let found = shared.devices.as_deref();
+                let (levelling, bit_perfect) = (shared.state.levelling, shared.state.bit_perfect);
+                let level = {
+                    let store = store.clone();
+                    Checkbox::new("levelling")
+                        .label("Level volume between songs")
+                        .checked(levelling)
+                        .disabled(bit_perfect)
+                        .on_change(move |&enabled, _, cx| store::send(&store, Command::SetLevelling { enabled }, cx))
+                };
                 let missing = chosen
                     .clone()
                     .filter(|id| found.is_some_and(|devices| devices.iter().all(|device| device.id != *id)));
@@ -206,6 +217,12 @@ impl Shell {
                     .children(missing.map(|id| row(Some(id), "Chosen device (not connected)".into())))
                     .children(found.is_none().then(|| {
                         div().px_2().text_xs().text_color(cx.theme().muted_foreground).child("Looking for devices…")
+                    }))
+                    .child(div().w_full().my_1().border_t_1().border_color(cx.theme().border))
+                    .child(div().px_2().py_1().child(level))
+                    .children(bit_perfect.then(|| {
+                        let why = "Off while bit-perfect is on: the samples are not touched.";
+                        div().px_2().text_xs().text_color(cx.theme().muted_foreground).child(why)
                     }))
             })
     }

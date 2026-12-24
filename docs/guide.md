@@ -6,7 +6,7 @@ The app reads `~/Music`; add more folders under **Folders**.
 
 | Key | Does |
 | --- | --- |
-| `Ctrl+1` to `Ctrl+7` | Library, Albums, Artists, Playlists, Queue, Discover, Folders |
+| `Ctrl+1` to `Ctrl+9` | Library, Albums, Artists, Playlists, Queue, Discover, Folders, Your listening, Quality check |
 | `Space` | play or pause |
 | `←` `→` | seek 5 seconds |
 | `Ctrl+←` `Ctrl+→` | previous or next song |
@@ -14,7 +14,11 @@ The app reads `~/Music`; add more folders under **Folders**.
 | `Enter` | play the selected row |
 | `Delete` | remove the selected row from the queue or a playlist |
 | `Esc` | go back, or close Now Playing |
+| `Ctrl` `+` / `-` | larger or smaller cards |
+| `Ctrl+0` | usual card size |
 | `Ctrl+Q` | quit |
+
+Albums, artists, playlists and the grids on Discover have a slider for the size of their cards.
 
 Click the song in the bottom bar for Now Playing: the artwork, what comes next and the lyrics.
 A song with video has **Open video** there, which pauses it and opens your system's video player.
@@ -34,6 +38,29 @@ No tray icon on Hyprland? The bar draws it, so check that yours has a tray. In W
 `"tray"` to a module list such as `modules-right` in `~/.config/waybar/config.jsonc`, then
 restart Waybar.
 
+## Quality check
+
+Is a lossless file really lossless? Choose **Check quality** from a song's `⋯` button or on an
+album, or **Check all lossless songs** on the **Quality check** page. Each gets a score out of
+10 with the reasons:
+
+- a sudden cut-off in the high frequencies, as left by a lossy source such as MP3;
+- a high sample rate with nothing up there (upsampled);
+- 24-bit files that only use 16 bits;
+- damage: audio that ends early or does not match the file's checksum.
+
+It is a likelihood, never proof. A good 320 kbps source is hard to tell from a filtered
+master, and old or quiet recordings can look cut off. **Dev mode** adds the numbers and a
+spectrogram, so you can judge for yourself. Nothing is changed or sent anywhere.
+
+## Volume levelling
+
+Tick **Level volume between songs** under the speaker button, so that one song is not much
+louder than the next. It uses the file's ReplayGain tags; songs without them are measured in
+the background, which takes a while for a large library. Songs of an album played together
+keep their differences. Files are not changed, songs are never turned up enough to clip, and
+it is off while bit-perfect is on.
+
 ## Queue and playlists
 
 **Play next** on a song puts it right after the current one; **Add to queue** puts it at the end.
@@ -42,6 +69,27 @@ round the whole queue or one song. The queue and position are kept: after a rest
 paused where you left it.
 
 Make a playlist on the **Playlists** page, then add songs with the `⋯` button on any song.
+
+## Moving from another player
+
+Your songs need no import: add their folder under **Folders**. To bring the rest, press
+**Import** on the **Playlists** page, or drop files on the window.
+
+| From | What to choose | Brings |
+| --- | --- | --- |
+| Any player | an `.m3u`, `.m3u8` or `.pls` playlist | that playlist |
+| iTunes, Apple Music | the library exported with **File → Library → Export Library** | playlists, ratings, play counts |
+| Rhythmbox | **From Rhythmbox** | playlists, ratings, play counts |
+| Strawberry | **From Strawberry** | playlists, ratings, play counts |
+
+Songs are found by their location, or else by title and artist, or a file name only one of
+your songs has, so a library from another computer works too. Nothing is copied or moved, and
+importing again does not double anything. Imported play counts have no dates, so they appear
+under **All time** only.
+
+Dropping a folder adds it to the library, and dropping songs plays them.
+
+Rate a song with its `⋯` button.
 
 ## Output device
 
@@ -56,6 +104,44 @@ Press **Lyrics** in Now Playing. A `.lrc` file beside the song (`Song.flac`, `So
 lyrics in its tags are used first. Otherwise, while **Search LRCLIB online** is ticked, the
 song's title, artist, album and length are sent to lrclib.net, and the answer is kept for
 offline use. LRCLIB is community-run and lyrics are copyrighted; they are for your own reading.
+
+## Your listening
+
+The artists and songs you have played most in the last week, month or all time. A song counts
+once you have heard half of it, or four minutes; skipping forward does not count. The history
+starts with this version, stays on your computer and is never sent anywhere.
+
+## Discover
+
+With the Soulseek switch off, **Discover** has three parts. Switching Soulseek on replaces
+them with the FLAC search.
+
+**Top songs** shows this week's top 100 on YouTube, with names, albums and covers as YouTube
+Music has them. The country comes from your time zone; you can pick any of YouTube's 68, or
+**Global**. YouTube publishes charts by genre for the United States only, so the genre menu
+appears when that is the country, and those rank music videos.
+
+Click a cover to download the song, or to play it if your library already has it. Where YouTube
+Music has the song on an album, that audio is what is saved. A few chart entries have no such
+version, mostly live and lyric uploads: they keep the video's name and picture, and the video's
+audio is saved. Downloads go to `~/Music/YouTube/Singles/`, one song at a time, and **Cancel**
+stops one. The audio is AAC, not lossless. Only save music you have the right to copy.
+
+Opening this part asks YouTube Music for the chart, looks each song up and fetches the covers,
+so the first time takes around twenty seconds. Google sees your IP address, the country and the
+songs looked up. Nothing is signed in, and nothing about your library or listening is sent. A
+chart is kept for six hours, and the last one is shown if YouTube Music cannot be reached. It
+reads the same unpublished interface YouTube Music's own website does, which Google can change.
+
+**Your mixes** are made on your computer from your own songs: what you play most, your four
+and five star songs, what you have not played yet, your newest additions, and one for each of
+your main genres and decades. A mix needs at least five songs, holds up to fifty and is
+reshuffled once a day. They work offline.
+
+**Search** finds a song on YouTube: type a song or artist, press **Search**, then the download
+button on a result.
+
+Downloading needs `yt-dlp`, and the notes under *Import from YouTube or Spotify* apply.
 
 ## Import from YouTube or Spotify
 

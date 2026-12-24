@@ -1,8 +1,10 @@
 //! The `yt-dlp` program: listing a link and fetching one video's audio.
 
 use std::path::Path;
+use std::process::Output;
 
 use anyhow::{Context, Result, bail};
+use omamusic_protocol::Video;
 use serde_json::Value;
 
 use super::link;
@@ -13,9 +15,15 @@ const MAX_ENTRIES: &str = "500";
 /// AAC plays here without re-encoding; stereo, because "best" may be a 5.1 mix.
 const FORMAT: &str = "bestaudio[acodec^=mp4a][audio_channels<=2]/bestaudio[acodec^=mp4a]";
 
+type Runner = fn(&str, &str, &[&str]) -> Result<Output>;
+
 fn run(args: &[&str]) -> Result<String> {
+    call(process::run, args)
+}
+
+fn call(runner: Runner, args: &[&str]) -> Result<String> {
     let common = ["--ignore-config", "--js-runtimes", "node", "--socket-timeout", "30"];
-    let out = process::run("yt-dlp", "OMAMUSIC_YTDLP", &[&common[..], args].concat())?;
+    let out = runner("yt-dlp", "OMAMUSIC_YTDLP", &[&common[..], args].concat())?;
     if !out.status.success() {
         let errors = String::from_utf8_lossy(&out.stderr);
         let last = errors.lines().rev().find(|l| l.starts_with("ERROR:")).unwrap_or("yt-dlp failed");
@@ -58,11 +66,31 @@ pub fn list(url: &str) -> Result<Listing> {
     Ok(listing)
 }
 
-/// Saves the audio of one video in `folder`, with tags and cover art.
-pub fn download(id: &str, folder: &Path) -> Result<()> {
+/// Makes yt-dlp tag a file with these names, whatever the video calls itself.
+fn named(title: &str, artist: &str) -> Vec<String> {
+    // A replacement is read by Python's regular expressions, to which `\` is special.
+    let (title, artist) = (title.replace('\\', r"\\"), artist.replace('\\', r"\\"));
+    let all = "(?s)^.*$";
+    // The `meta_` fields are what end up in the file; `title` also names it.
+    let args = [
+        ["--parse-metadata", "title:%(meta_title)s"].as_slice(),
+        &["--replace-in-metadata", "meta_title", all, &title],
+        &["--parse-metadata", "id:%(meta_artist)s"],
+        &["--replace-in-metadata", "meta_artist", all, &artist],
+        &["--replace-in-metadata", "title", all, &title],
+        // Album art comes as a wide picture with the square in the middle.
+        &["--ppa", "ThumbnailsConvertor+ffmpeg_o:-vf \"crop='min(iw,ih)':'min(iw,ih)'\""],
+    ];
+    args.concat().into_iter().map(String::from).collect()
+}
+
+/// Saves the audio of one video in `folder`, with tags and cover art. `names` are a title and
+/// artist to use instead of the video's own.
+pub fn download(id: &str, folder: &Path, names: Option<(&str, &str)>) -> Result<()> {
     let folder = folder.to_str().context("folder name is not valid UTF-8")?;
     let url = format!("https://www.youtube.com/watch?v={id}");
-    run(&[
+    let names = names.map_or_else(Vec::new, |(title, artist)| named(title, artist));
+    let mut args = vec![
         "--no-playlist",
         "-f",
         FORMAT,
@@ -80,9 +108,10 @@ pub fn download(id: &str, folder: &Path) -> Result<()> {
         "temp:.partial",
         "-o",
         "%(title).150B [%(id)s].%(ext)s",
-        "--",
-        &url,
-    ])?;
+    ];
+    args.extend(names.iter().map(String::as_str));
+    args.extend(["--", url.as_str()]);
+    run(&args)?;
     Ok(())
 }
 
@@ -99,6 +128,24 @@ pub fn search(query: &str) -> Result<Vec<Entry>> {
     let json = run(&["--flat-playlist", "--playlist-end", "8", "-J", "--", &url])?;
     let root: Value = serde_json::from_str(&json).context("unreadable reply from yt-dlp")?;
     Ok(root["entries"].as_array().map(|all| all.iter().filter_map(entry).collect()).unwrap_or_default())
+}
+
+/// The first results of an ordinary YouTube search, which names the channel and length.
+pub fn videos(query: &str) -> Result<Vec<Video>> {
+    let search = format!("ytsearch12:{query}");
+    // Leaves a running import's cancel alone.
+    let json = call(process::run_aside, &["--flat-playlist", "-J", "--", &search])?;
+    let root: Value = serde_json::from_str(&json).context("unreadable reply from yt-dlp")?;
+    let video = |v: &Value| {
+        let found = entry(v)?;
+        Some(Video {
+            url: format!("https://www.youtube.com/watch?v={}", found.id),
+            title: found.title,
+            channel: v["channel"].as_str().map(String::from),
+            seconds: v["duration"].as_f64().map(|seconds| seconds as u32),
+        })
+    };
+    Ok(root["entries"].as_array().map(|all| all.iter().filter_map(video).collect()).unwrap_or_default())
 }
 
 /// What one video says about the song in it.

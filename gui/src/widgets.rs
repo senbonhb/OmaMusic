@@ -6,10 +6,10 @@ use std::time::Duration;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::window_paddings;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use omamusic_protocol::{Command, Track};
+use omamusic_protocol::{Command, ImportStatus, Track};
 
 use crate::art;
 use crate::store::{self, Store};
@@ -43,6 +43,11 @@ pub fn album_of(track: &Track) -> String {
 
 /// The album art, or a note on a plain tile when there is none or it cannot be read.
 pub fn cover(track: Option<&Track>, side: Pixels, round: bool, cx: &App) -> AnyElement {
+    picture(track.and_then(|track| track.art_path.as_ref()), side, round, cx)
+}
+
+/// The same for a picture by its file.
+pub fn picture(path: Option<&String>, side: Pixels, round: bool, cx: &App) -> AnyElement {
     let (background, foreground) = (cx.theme().muted, cx.theme().muted_foreground);
     let radius = if round { side / 2. } else { cx.theme().radius };
     let placeholder = move || {
@@ -58,7 +63,7 @@ pub fn cover(track: Option<&Track>, side: Pixels, round: bool, cx: &App) -> AnyE
             .child(Icon::new(IconName::Music))
             .into_any_element()
     };
-    match track.and_then(|track| track.art_path.as_ref()) {
+    match path {
         Some(path) => img(art::thumbnail(path.clone(), side))
             .size(side)
             .flex_none()
@@ -115,6 +120,50 @@ pub fn play_buttons(store: &Entity<Store>, list: &Entity<TrackList>, cx: &App) -
         button("play-all", false).primary().icon(IconName::Play).label("Play"),
         button("shuffle", true).outline().icon(IconName::Shuffle).label("Shuffle"),
     ]
+}
+
+/// Said wherever something can be saved from YouTube.
+pub const AAC_NOTICE: &str =
+    "Audio comes from YouTube as AAC, not lossless. Only save music you have the right to copy.";
+
+/// An import's progress, or how the last one ended.
+fn progress(status: &ImportStatus) -> String {
+    let ImportStatus { running, name, done, total, failed, error, .. } = status;
+    // Stopped before the link had been read.
+    if !*running && error.is_none() && *total == 0 {
+        return "Cancelled.".into();
+    }
+    if *running {
+        return match *total {
+            0 => "Reading the link…".into(),
+            1 => format!("Downloading {name}…"),
+            _ => format!("{name} · {done} of {total}"),
+        };
+    }
+    if let Some(error) = error {
+        return error.clone();
+    }
+    let saved = done.saturating_sub(failed.len() as u32);
+    format!("{name}: {saved} of {total} {} in your library", if *total == 1 { "song" } else { "songs" })
+}
+
+/// The import's progress with its cancel button, and what it skipped.
+pub fn import_report(store: &Entity<Store>, status: &ImportStatus, cx: &App) -> Div {
+    let cancel = status.running.then(|| {
+        let store = store.clone();
+        Button::new("cancel-import")
+            .outline()
+            .label("Cancel")
+            .on_click(move |_, _, cx| store::send(&store, Command::CancelImport, cx))
+    });
+    let skipped = status.failed.iter().map(|line| div().child(format!("Skipped {line}")));
+    v_flex()
+        .gap_2()
+        .text_sm()
+        .text_color(cx.theme().muted_foreground)
+        .child(h_flex().gap_2().child(progress(status)).children(cancel))
+        .children(status.note.clone())
+        .child(v_flex().id("skipped").max_h_32().overflow_y_scroll().children(skipped))
 }
 
 /// A button for something that cannot be undone: it takes a second click within three seconds.

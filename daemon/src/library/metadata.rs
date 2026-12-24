@@ -32,6 +32,7 @@ impl Library {
                     track.artist = text(tag.artist());
                     track.album = text(tag.album());
                     track.album_artist = text(tag.get_string(ItemKey::AlbumArtist).map(Into::into));
+                    track.genre = text(tag.genre());
                     track.track_no = tag.track();
                     track.disc_no = tag.disk();
                     track.year = [ItemKey::RecordingDate, ItemKey::Year]
@@ -52,7 +53,7 @@ impl Library {
             }
         }
         // A line break in a name or a tag would break the row it is shown in.
-        let texts = [&mut track.artist, &mut track.album, &mut track.album_artist];
+        let texts = [&mut track.artist, &mut track.album, &mut track.album_artist, &mut track.genre];
         for text in texts.into_iter().flatten().chain([&mut track.title]) {
             if text.contains(char::is_control) {
                 *text = text.replace(char::is_control, " ");

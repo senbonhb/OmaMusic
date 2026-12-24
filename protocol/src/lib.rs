@@ -2,6 +2,7 @@
 //!
 //! Transport: one JSON object per line over a local socket, see [`socket_path`].
 
+pub mod charts;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -106,6 +107,11 @@ pub struct Track {
     pub has_video: bool,
     pub art_path: Option<String>,
     pub video_url: Option<String>,
+    #[serde(default)]
+    pub genre: Option<String>,
+    /// Stars, 1 to 5.
+    #[serde(default)]
+    pub rating: Option<u8>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -131,6 +137,11 @@ pub struct PlayerState {
     /// Chosen output device; `None` follows the system's default.
     #[serde(default)]
     pub device: Option<String>,
+    /// Songs are turned up or down to about the same loudness. Bit-perfect overrides it.
+    #[serde(default)]
+    pub levelling: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality: Option<QualityStatus>,
     /// Most recent playback problem, if any.
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -195,6 +206,76 @@ pub struct RemoteFile {
     pub seconds: Option<u32>,
     pub sample_rate: Option<u32>,
     pub bit_depth: Option<u32>,
+}
+
+/// The songs of a chart, in order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Chart {
+    pub songs: Vec<ChartSong>,
+    /// When YouTube Music was last asked, in seconds since 1970.
+    pub fetched_at: u64,
+    /// YouTube Music could not be reached, so this is what was saved before.
+    pub stale: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChartSong {
+    pub title: String,
+    pub artist: String,
+    pub album: Option<String>,
+    /// What `GetSong` downloads.
+    pub video: String,
+    /// The saved cover picture.
+    pub cover: Option<String>,
+    /// The song in the library, if it is there.
+    pub track_id: Option<u64>,
+}
+
+/// Progress of the quality checks asked for.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct QualityStatus {
+    pub running: bool,
+    pub done: u32,
+    pub total: u32,
+    /// Changes when the results do; refetch with `quality_results`.
+    pub revision: u64,
+}
+
+/// Whether a lossless file is what it says. A likelihood, never proof.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct QualityReport {
+    /// 1 to 10, or `None` where the file gives too little to go by.
+    pub score: Option<u8>,
+    /// The reasons, in words.
+    pub findings: Vec<String>,
+    pub sample_rate: u32,
+    pub bit_depth: Option<u32>,
+    /// The bits that are ever set, counted from the top.
+    pub used_bits: u32,
+    /// The frequency above which there is suddenly nothing.
+    pub edge_hz: Option<u32>,
+    /// Whether the audio matches the checksum stored in the file, for formats that have one.
+    pub checksum: Option<bool>,
+    /// Which version of the check said so; results of an older one are dropped.
+    #[serde(default)]
+    pub method: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Checked {
+    pub track_id: u64,
+    pub report: QualityReport,
+}
+
+/// Loudness over time and frequency.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Spectrogram {
+    pub columns: u32,
+    pub rows: u32,
+    /// The frequency of the last row.
+    pub max_hz: u32,
+    /// Column by column, each from low to high: 0 is silence, 255 full scale.
+    pub values: Vec<u8>,
 }
 
 /// Progress of a YouTube import, or how the last one ended.
@@ -327,6 +408,53 @@ pub enum Command {
     Share {
         id: u64,
     },
+    /// What has been played in the last `days`, or ever without it.
+    Listening {
+        #[serde(default)]
+        days: Option<u32>,
+    },
+    /// Give a library track 1 to 5 stars; 0 takes its rating away.
+    SetRating {
+        id: u64,
+        stars: u8,
+    },
+    /// Files and folders handed over, for instance by dropping them on the window: folders
+    /// join the library, playlists and other players' libraries are imported, songs play.
+    Open {
+        paths: Vec<String>,
+    },
+    /// Check lossless songs, or with no `ids` the whole library. Those already checked are
+    /// passed over unless `again`.
+    CheckQuality {
+        #[serde(default)]
+        ids: Vec<u64>,
+        #[serde(default)]
+        again: bool,
+    },
+    CancelQuality,
+    QualityResults,
+    Spectrogram {
+        id: u64,
+    },
+    SetLevelling {
+        enabled: bool,
+    },
+    /// YouTube's top songs in a country, or in one of `charts::GENRES`.
+    Chart {
+        country: String,
+        #[serde(default)]
+        genre: Option<String>,
+    },
+    /// Download a song known by name; followed like `import`.
+    GetSong {
+        title: String,
+        artist: String,
+        video: String,
+    },
+    /// Look for a song on YouTube; `import` saves the one chosen.
+    YoutubeSearch {
+        query: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -343,6 +471,36 @@ pub struct Response {
     pub found: Option<Vec<Folder>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub devices: Option<Vec<OutputDevice>>,
+    /// Most played first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listening: Option<Vec<Played>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub videos: Option<Vec<Video>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality: Option<Vec<Checked>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spectrogram: Option<Spectrogram>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart: Option<Chart>,
+}
+
+/// A song and how often it has been played. It is remembered after its file is gone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Played {
+    /// Where it was when last played.
+    pub path: String,
+    pub title: String,
+    pub artist: Option<String>,
+    pub plays: u32,
+}
+
+/// One result of a YouTube search.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Video {
+    pub url: String,
+    pub title: String,
+    pub channel: Option<String>,
+    pub seconds: Option<u32>,
 }
 
 /// No lines and not instrumental means none were found.

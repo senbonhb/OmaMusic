@@ -1,5 +1,28 @@
 # Changelog
 
+## 3.1.0-beta.1
+
+Quit OmaMusic before upgrading; your library, playlists and settings are kept.
+
+### Added
+- Larger or smaller cards: a slider over the grids, and `Ctrl` `+`, `-` and `0`.
+- A new **Discover** page: YouTube's weekly top songs by country (and by genre for the United
+  States), with albums and cover art from YouTube Music, downloaded with a click; mixes made
+  from your own library; and a YouTube search without pasting links.
+- **Your listening**: your most played artists and songs by week, month or all time.
+- Import M3U and PLS playlists, and playlists, ratings and play counts from iTunes,
+  Rhythmbox and Strawberry.
+- Drop songs, folders or playlists on the window.
+- Star ratings.
+- **Quality check**: whether lossless files look genuine, upsampled, padded or damaged, with
+  a score, reasons and, in dev mode, a spectrogram.
+- Volume levelling, from ReplayGain tags or measured. Off by default and with bit-perfect.
+
+### Changed
+- Opening Discover now goes online, for YouTube Music's charts. Switching Soulseek on still replaces
+  them with its search.
+- Genres are now read from your files, so the first start after upgrading scans them again.
+
 ## 3.0.0
 
 A new window, built with [gpui-kit](https://github.com/longbridge/gpui-kit). Quit OmaMusic before

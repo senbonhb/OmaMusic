@@ -15,15 +15,30 @@ use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
-use omamusic_protocol::ImportStatus;
+use omamusic_protocol::{ImportStatus, Video};
 
 use crate::library::Library;
 use crate::paths::music_dir;
-use fetch::{download, find_on_youtube};
+use fetch::{download, download_as, find_on_youtube};
 use job::{Job, Wanted};
 use link::Link;
+pub use matching::{same_artist, split as title_key};
 
 static CANCELLED: AtomicBool = AtomicBool::new(false);
+
+/// Looks for a song on YouTube.
+pub fn search_videos(query: &str) -> Result<Vec<Video>> {
+    let query: String = query.trim().chars().take(200).collect();
+    if query.is_empty() {
+        bail!("type a song to look for");
+    }
+    ytdlp::videos(&query)
+}
+
+/// Where the file downloaded for a chart song is remembered.
+pub fn song_setting(title: &str, artist: &str) -> String {
+    format!("chart-file:{}|{}", title.to_lowercase(), artist.to_lowercase())
+}
 
 /// Stops the import in progress, if any.
 pub fn cancel() {
@@ -50,6 +65,26 @@ impl Importer {
     /// Begins in the background; follow it with `status`.
     pub fn start(&self, url: &str) -> Result<()> {
         let link = link::check(url)?;
+        self.spawn(move |importer| importer.run(&link))
+    }
+
+    /// Downloads one chart song, filed under the names given, in the background like `start`.
+    pub fn start_song(&self, title: &str, artist: &str, video: &str) -> Result<()> {
+        let short = |text: &str| text.trim().chars().take(200).collect::<String>();
+        let (title, artist) = (short(title), short(artist));
+        if title.is_empty() || artist.is_empty() {
+            bail!("a song needs a title and an artist");
+        }
+        if !link::is_id(video) {
+            bail!("not a video: {video}");
+        }
+        let video = video.to_string();
+        self.spawn(move |importer| {
+            importer.run_song(&title, &artist, &video).with_context(|| format!("{title} was not saved"))
+        })
+    }
+
+    fn spawn(&self, work: impl FnOnce(&Importer) -> Result<()> + Send + 'static) -> Result<()> {
         let mut status = self.status.lock().unwrap();
         if status.as_ref().is_some_and(|s| s.running) {
             bail!("an import is already running");
@@ -60,7 +95,7 @@ impl Importer {
 
         let importer = self.clone();
         std::thread::spawn(move || {
-            let outcome = importer.run(&link);
+            let outcome = work(&importer);
             importer.update(|s| {
                 s.running = false;
                 // Stopping on request is not a failure.
@@ -72,6 +107,28 @@ impl Importer {
             });
         });
         Ok(())
+    }
+
+    fn run_song(&self, title: &str, artist: &str, video: &str) -> Result<()> {
+        self.update(|s| (s.name, s.total) = (format!("{title} — {artist}"), 1));
+        let folder = self.covered(music_dir()?.join("YouTube").join("Singles"))?;
+        let file = download_as(video, &folder, title, artist);
+        let _ = std::fs::remove_dir_all(folder.join(".partial"));
+        let id = self.library.index(&file?)?;
+        if let Some(track) = self.library.tracks_by_id(&[id])?.first() {
+            self.library.save_setting(&song_setting(title, artist), &track.path);
+        }
+        self.update(|s| s.done = 1);
+        Ok(())
+    }
+
+    /// Makes `folder` and has the library look in it.
+    fn covered(&self, folder: PathBuf) -> Result<PathBuf> {
+        std::fs::create_dir_all(&folder).with_context(|| format!("cannot create {}", folder.display()))?;
+        let folder = folder.canonicalize()?;
+        // Files outside every library folder would be dropped by the next scan.
+        self.library.ensure_covered(&folder)?;
+        Ok(folder)
     }
 
     fn update(&self, change: impl FnOnce(&mut ImportStatus)) {
@@ -89,10 +146,7 @@ impl Importer {
             Some(known) => PathBuf::from(known),
             None => root.join(name),
         };
-        std::fs::create_dir_all(&folder).with_context(|| format!("cannot create {}", folder.display()))?;
-        let folder = folder.canonicalize()?;
-        // Files outside every library folder would be dropped by the next scan.
-        self.library.ensure_covered(&folder)?;
+        let folder = self.covered(folder)?;
 
         let playlist = match &job.list {
             Some(id) => {

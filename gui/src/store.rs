@@ -16,6 +16,8 @@ pub enum Changed {
     Player,
     /// Folders, tracks or playlists.
     Library,
+    /// A quality check was asked for: of one song, or of several.
+    ShowQuality(Option<u64>),
 }
 
 #[derive(Default)]
@@ -27,6 +29,8 @@ pub struct Store {
     pub devices: Option<Vec<OutputDevice>>,
     /// Why the last command was refused, or a warning it came with.
     notice: Option<String>,
+    /// The notice reports something that went well.
+    good_news: bool,
     /// The daemon's playback problem the listener has dismissed.
     dismissed: Option<String>,
     library_rev: Option<u64>,
@@ -171,6 +175,7 @@ impl Store {
                     this.load_library(cx);
                 }
                 this.notice = notice;
+                this.good_news = false;
                 cx.notify();
             });
         })
@@ -213,8 +218,57 @@ impl Store {
         .detach();
     }
 
+    /// Hands files and folders over, and says what came of it.
+    pub fn open(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
+        let reply = self.ask(Command::Open { paths }, cx);
+        cx.spawn(async move |this, cx| {
+            let reply = reply.await;
+            let _ = this.update(cx, |this, cx| {
+                (this.notice, this.good_news) = match reply {
+                    Ok(response) => (response.message, response.ok),
+                    Err(problem) => (Some(problem), false),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Starts a check and brings its page up.
+    pub fn check_quality(&mut self, ids: Vec<u64>, again: bool, cx: &mut Context<Self>) {
+        let one = match ids.as_slice() {
+            [id] => Some(*id),
+            _ => None,
+        };
+        let reply = self.ask(Command::CheckQuality { ids, again }, cx);
+        cx.spawn(async move |this, cx| {
+            let reply = reply.await;
+            let _ = this.update(cx, |this, cx| match reply {
+                Ok(response) if response.ok => {
+                    if response.message.is_some() {
+                        (this.notice, this.good_news) = (response.message, true);
+                        cx.notify();
+                    }
+                    cx.emit(Changed::ShowQuality(one));
+                }
+                Ok(response) => {
+                    if let Some(problem) = response.message {
+                        this.report(problem, cx);
+                    }
+                }
+                Err(problem) => this.report(problem, cx),
+            });
+        })
+        .detach();
+    }
+
+    pub fn is_good_news(&self) -> bool {
+        self.notice.is_some() && self.good_news
+    }
+
     pub fn report(&mut self, problem: String, cx: &mut Context<Self>) {
         self.notice = Some(problem);
+        self.good_news = false;
         cx.notify();
     }
 

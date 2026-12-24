@@ -9,7 +9,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use omamusic_protocol::{Command, Track};
+use omamusic_protocol::{Command, QualityTag, Track};
 
 use crate::filters::{FilterEvent, Filters};
 use crate::grid;
@@ -49,6 +49,7 @@ pub struct CollectionPage {
     /// The library has changed since the entries were built.
     stale: bool,
     list: Entity<TrackList>,
+    size: Entity<grid::SizeControl>,
     /// Keeps the grid where it was while one entry is open.
     scroll: UniformListScrollHandle,
     beside: Pixels,
@@ -96,6 +97,7 @@ impl CollectionPage {
             turn: 0,
             stale: true,
             list,
+            size: cx.new(grid::SizeControl::new),
             scroll: UniformListScrollHandle::new(),
             beside,
             focus: cx.focus_handle(),
@@ -253,16 +255,27 @@ impl CollectionPage {
         )
     }
 
+    /// Under the header: importing on the Playlists page, and the size of the cards.
+    fn grid_tools(&self) -> Option<Div> {
+        let import = (self.source == Source::Playlists).then(|| crate::transfer::button(&self.store));
+        let size = (!self.entries.is_empty()).then(|| self.size.clone());
+        if import.is_none() && size.is_none() {
+            return None;
+        }
+        let row = h_flex().flex_none().gap_2().px_4().pb_3();
+        Some(row.children(import).child(div().flex_1()).children(size))
+    }
+
     fn grid(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         if self.entries.is_empty() {
             let text = match (self.source, self.store.read(cx).library.tracks.is_empty()) {
-                (Source::Playlists, _) => "No playlists yet. Name one above to create it.",
+                (Source::Playlists, _) => "No playlists yet. Name one above, or import from another player.",
                 (_, true) => "No music yet. Add a folder under Folders.",
                 _ => self.filters.read(cx).kind.none_message(),
             };
             return empty(text, cx).into_any_element();
         }
-        let (columns, side) = grid::fit(content_width(window) - self.beside - px(32.));
+        let (columns, side) = grid::fit(content_width(window) - self.beside - px(32.), cx);
         let rows = self.entries.len().div_ceil(columns);
         let cards = cx.processor(move |this: &mut Self, range: Range<usize>, _, cx| {
             range
@@ -306,6 +319,19 @@ impl CollectionPage {
             })
         });
 
+        let lossless: Vec<u64> = entry
+            .tracks
+            .iter()
+            .filter(|track| self.source == Source::Albums && track.quality_tag == QualityTag::Lossless)
+            .map(|track| track.id)
+            .collect();
+        let check = (!lossless.is_empty()).then(|| {
+            let store = self.store.clone();
+            Button::new("check-album").outline().icon(IconName::ShieldCheck).label("Check quality").on_click(
+                move |_, _, cx| store.update(cx, |store, cx| store.check_quality(lossless.clone(), false, cx)),
+            )
+        });
+
         let top = h_flex()
             .flex_none()
             .justify_between()
@@ -334,7 +360,13 @@ impl CollectionPage {
                     .gap_2()
                     .child(display().truncate().text_3xl().child(entry.title.clone()))
                     .child(div().truncate().text_sm().text_color(muted).child(detail))
-                    .child(h_flex().gap_2().children(play_buttons(&self.store, &self.list, cx)).children(delete)),
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .children(play_buttons(&self.store, &self.list, cx))
+                            .children(delete)
+                            .children(check),
+                    ),
             );
 
         v_flex()
@@ -365,6 +397,7 @@ impl Render for CollectionPage {
             None => v_flex()
                 .size_full()
                 .child(self.grid_header(cx))
+                .children(self.grid_tools())
                 .child(div().flex_1().min_h_0().child(self.grid(window, cx)))
                 .into_any_element(),
         };

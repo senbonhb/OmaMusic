@@ -13,15 +13,36 @@ use omamusic_protocol::{Command, PlaybackState};
 use crate::collections::{CollectionPage, Source};
 use crate::discover::DiscoverPage;
 use crate::folders::FoldersPage;
+use crate::grid;
 use crate::intro;
 use crate::library::LibraryPage;
+use crate::listening::ListeningPage;
 use crate::motion;
 use crate::now_playing::{Close, NowPlaying};
+use crate::quality::QualityPage;
 use crate::queue::QueuePage;
 use crate::store::{self, Changed, Store};
+use crate::transfer;
 use crate::widgets::display;
 
-actions!(omamusic, [Toggle, Previous, Next, SeekBack, SeekForward, PlaySelected, RemoveSelected, Search, Back, Quit]);
+actions!(
+    omamusic,
+    [
+        Toggle,
+        Previous,
+        Next,
+        SeekBack,
+        SeekForward,
+        PlaySelected,
+        RemoveSelected,
+        Search,
+        Back,
+        Quit,
+        LargerCards,
+        SmallerCards,
+        UsualCards
+    ]
+);
 
 /// Opens the page at this place in the sidebar.
 #[derive(Clone, PartialEq, Action)]
@@ -56,10 +77,14 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-f", Search, Some(CONTEXT)),
         KeyBinding::new("ctrl-q", Quit, Some(CONTEXT)),
+        KeyBinding::new("ctrl-=", LargerCards, Some(CONTEXT)),
+        KeyBinding::new("ctrl-+", LargerCards, Some(CONTEXT)),
+        KeyBinding::new("ctrl--", SmallerCards, Some(CONTEXT)),
+        KeyBinding::new("ctrl-0", UsualCards, Some(CONTEXT)),
         KeyBinding::new("enter", PlaySelected, Some("DataTable")),
         KeyBinding::new("delete", RemoveSelected, Some("DataTable")),
     ]);
-    let pages = ["ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7"];
+    let pages = ["ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7", "ctrl-8", "ctrl-9"];
     cx.bind_keys(pages.into_iter().enumerate().map(|(at, keys)| KeyBinding::new(keys, OpenPage(at), Some(CONTEXT))));
 }
 
@@ -88,9 +113,11 @@ enum Page {
     Queue,
     Discover,
     Folders,
+    Listening,
+    Quality,
 }
 
-const PAGES: [(Page, &str, IconName); 7] = [
+const PAGES: [(Page, &str, IconName); 9] = [
     (Page::Library, "Library", IconName::Music),
     (Page::Albums, "Albums", IconName::DiscAlbum),
     (Page::Artists, "Artists", IconName::MicVocal),
@@ -98,6 +125,8 @@ const PAGES: [(Page, &str, IconName); 7] = [
     (Page::Queue, "Queue", IconName::ListPlus),
     (Page::Discover, "Discover", IconName::Compass),
     (Page::Folders, "Folders", IconName::Folder),
+    (Page::Listening, "Your listening", IconName::ChartNoAxesColumn),
+    (Page::Quality, "Quality check", IconName::ShieldCheck),
 ];
 
 pub struct Shell {
@@ -110,6 +139,8 @@ pub struct Shell {
     queue: Entity<QueuePage>,
     discover: Entity<DiscoverPage>,
     folders: Entity<FoldersPage>,
+    listening: Entity<ListeningPage>,
+    quality: Entity<QualityPage>,
     now_playing: Entity<NowPlaying>,
     /// Now Playing covers the pages, which keep their place underneath.
     now_open: bool,
@@ -146,6 +177,8 @@ impl Shell {
         let queue = cx.new(|cx| QueuePage::new(&store, SIDEBAR, window, cx));
         let discover = cx.new(|cx| DiscoverPage::new(&store, SIDEBAR, window, cx));
         let folders = cx.new(|cx| FoldersPage::new(&store, window, cx));
+        let listening = cx.new(|cx| ListeningPage::new(&store, SIDEBAR, window, cx));
+        let quality = cx.new(|cx| QualityPage::new(&store, cx));
         let now_playing = cx.new(|cx| NowPlaying::new(&store, window, cx));
         let seek = cx.new(|_| SliderState::new().min(0.).max(1.));
         let volume = cx.new(|_| SliderState::new().min(0.).max(100.));
@@ -154,10 +187,10 @@ impl Shell {
             // Without focus no key does anything: a button that goes away must not take it.
             cx.on_focus_lost(window, |this: &mut Self, window, cx| this.take_focus(window, cx)),
             cx.observe(&store, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&store, window, |this: &mut Self, _, event, window, cx| {
-                if matches!(event, Changed::Player) {
-                    this.set_sliders(window, cx);
-                }
+            cx.subscribe_in(&store, window, |this: &mut Self, _, event, window, cx| match event {
+                Changed::Player => this.set_sliders(window, cx),
+                Changed::ShowQuality(_) => this.open(Page::Quality, window, cx),
+                Changed::Library => {}
             }),
             cx.subscribe_in(&now_playing, window, |this: &mut Self, _, Close, window, cx| {
                 this.open(this.page, window, cx);
@@ -199,6 +232,8 @@ impl Shell {
             queue,
             discover,
             folders,
+            listening,
+            quality,
             now_playing,
             now_open: false,
             now_leaving: false,
@@ -214,6 +249,12 @@ impl Shell {
             focus: cx.focus_handle(),
             _subscriptions: subscriptions,
         };
+        match page {
+            Page::Listening => this.listening.update(cx, |listening, cx| listening.load(cx)),
+            Page::Quality => this.quality.update(cx, |quality, cx| quality.load(cx)),
+            Page::Discover => this.discover.update(cx, |discover, cx| discover.refresh(cx)),
+            _ => {}
+        }
         // The page has the keys from the start, so arrows and Enter work without a click.
         match &this.intro {
             Some(intro) => intro.focus.clone().focus(window, cx),
@@ -280,6 +321,12 @@ impl Shell {
         self.page = page;
         let at = PAGES.iter().position(|entry| entry.0 == page).unwrap_or_default();
         cx.set_global(LastPage(at));
+        match page {
+            Page::Listening => self.listening.update(cx, |listening, cx| listening.load(cx)),
+            Page::Quality => self.quality.update(cx, |quality, cx| quality.load(cx)),
+            Page::Discover => self.discover.update(cx, |discover, cx| discover.refresh(cx)),
+            _ => {}
+        }
         self.close_now_playing(cx);
         self.take_focus(window, cx);
         cx.notify();
@@ -305,6 +352,8 @@ impl Shell {
             Page::Queue => self.queue.focus_handle(cx),
             Page::Discover => self.discover.focus_handle(cx),
             Page::Folders => self.folders.focus_handle(cx),
+            Page::Listening => self.listening.focus_handle(cx),
+            Page::Quality => self.quality.focus_handle(cx),
         };
         focused == self.focus || focused == page || focused == self.now_playing.focus_handle(cx)
     }
@@ -322,6 +371,8 @@ impl Shell {
                 Page::Queue => self.queue.focus_handle(cx),
                 Page::Discover => self.discover.focus_handle(cx),
                 Page::Folders => self.folders.focus_handle(cx),
+                Page::Listening => self.listening.focus_handle(cx),
+                Page::Quality => self.quality.focus_handle(cx),
             }
         };
         focus.focus(window, cx);
@@ -436,8 +487,9 @@ impl Shell {
         }
         let message = store.message()?;
         let target = self.store.clone();
+        let color = if store.is_good_news() { cx.theme().muted_foreground } else { cx.theme().danger };
         Some(
-            line.text_color(cx.theme().danger).child(div().min_w_0().child(message)).child(
+            line.text_color(color).child(div().min_w_0().child(message)).child(
                 Button::new("dismiss")
                     .ghost()
                     .small()
@@ -460,6 +512,8 @@ impl Shell {
                 Page::Queue => self.queue.clone().into_any_element(),
                 Page::Discover => self.discover.clone().into_any_element(),
                 Page::Folders => self.folders.clone().into_any_element(),
+                Page::Listening => self.listening.clone().into_any_element(),
+                Page::Quality => self.quality.clone().into_any_element(),
             };
             h_flex()
                 .size_full()
@@ -516,13 +570,19 @@ impl Render for Shell {
         };
         let notice = self.notice(cx).map(|notice| motion::appear("notice", notice));
 
+        let dropping = cx.theme().muted;
+
         v_flex()
+            .id("shell")
             .relative()
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .key_context(CONTEXT)
             .track_focus(&self.focus)
+            // Songs, folders and playlists dropped anywhere on the window.
+            .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(dropping))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| transfer::open(&this.store, paths.paths(), cx)))
             .on_action(cx.listener(|this, _: &Toggle, window, cx| {
                 if this.space_is_free(window, cx) {
                     this.send(Command::Toggle, cx);
@@ -536,6 +596,9 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &SeekForward, _, cx| this.seek_by(true, cx)))
             .on_action(cx.listener(|this, _: &Search, window, cx| this.search(window, cx)))
             .on_action(cx.listener(|this, _: &Quit, _, cx| this.quit(cx)))
+            .on_action(|_: &LargerCards, _, cx| grid::resize(1., cx))
+            .on_action(|_: &SmallerCards, _, cx| grid::resize(-1., cx))
+            .on_action(|_: &UsualCards, _, cx| grid::reset_size(cx))
             .on_action(cx.listener(|this, &OpenPage(at): &OpenPage, window, cx| this.open(PAGES[at].0, window, cx)))
             // Some desktops, GNOME among them, leave the title bar to the program.
             .children(matches!(window.window_decorations(), Decorations::Client { .. }).then(TitleBar::new))

@@ -4,6 +4,7 @@ extern crate gpui_kit as gpui;
 
 mod art;
 mod backdrop;
+mod charts;
 mod collections;
 mod daemon;
 mod discover;
@@ -13,10 +14,13 @@ mod grid;
 mod instance;
 mod intro;
 mod library;
+mod listening;
 mod lyrics;
+mod mixes;
 mod motion;
 mod now_playing;
 mod player_bar;
+mod quality;
 mod queue;
 mod settings;
 mod shell;
@@ -24,7 +28,9 @@ mod songs;
 mod store;
 mod theme;
 mod track_list;
+mod transfer;
 mod widgets;
+mod youtube;
 
 use gpui_kit::*;
 
@@ -44,6 +50,7 @@ fn main() {
         theme::prepare(cx);
         gpui_kit::init(cx);
         theme::apply(cx);
+        grid::load(cx);
         shell::bind_keys(cx);
         let store = cx.new(store::Store::new);
         open_window(&store, cx);

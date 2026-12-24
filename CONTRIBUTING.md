@@ -10,7 +10,7 @@ the system libraries: the list the CI installs is in [ci.yml](.github/workflows/
 
 ```bash
 cargo run -p omamusic                # the app (quit an installed OmaMusic first)
-cargo run --release -p omamusic      # the same, fast enough for a large library
+cargo build --release && cargo run --release -p omamusic   # faster; builds the daemon too
 cargo test                           # unit and integration tests, silent
 cargo clippy --all-targets           # lints
 cargo fmt --all                      # formatting

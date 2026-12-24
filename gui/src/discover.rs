@@ -1,4 +1,5 @@
-//! FLAC from Soulseek: the switch, a search, and what is being downloaded.
+//! Discover: top songs, mixes of the library and a YouTube search, or with the Soulseek switch
+//! on, FLAC from Soulseek: a search and what is being downloaded.
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -13,15 +14,20 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _
 use gpui_kit::*;
 use omamusic_protocol::{Command, DiscoverStatus, Download, DownloadState, Folder, RemoteFile};
 
+use crate::charts::TopSongs;
 use crate::grid;
+use crate::mixes::Mixes;
 use crate::motion;
 use crate::settings;
 use crate::shell::{ARROWS, Back};
 use crate::store::{self, Changed, Store};
 use crate::theme;
 use crate::widgets::{content_width, count, display, empty, format_time, header};
+use crate::youtube::YoutubeSearch;
 
 const ROW: Pixels = px(48.);
+const TABS: [&str; 3] = ["Top songs", "Your mixes", "Search"];
+const MIXES: usize = 1;
 
 /// One line of the results: a folder, or a file in it.
 #[derive(Clone, Copy)]
@@ -44,6 +50,12 @@ pub struct DiscoverPage {
     scroll: UniformListScrollHandle,
     opened_scroll: UniformListScrollHandle,
     beside: Pixels,
+    size: Entity<grid::SizeControl>,
+    /// Which of the three parts shows while the Soulseek switch is off.
+    tab: usize,
+    charts: Entity<TopSongs>,
+    mixes: Entity<Mixes>,
+    youtube: Entity<YoutubeSearch>,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -145,9 +157,33 @@ impl DiscoverPage {
             scroll: UniformListScrollHandle::new(),
             opened_scroll: UniformListScrollHandle::new(),
             beside,
+            size: cx.new(grid::SizeControl::new),
+            tab: settings::number(settings::DISCOVER_TAB).map_or(0, |at| at as usize).min(TABS.len() - 1),
+            charts: cx.new(|cx| TopSongs::new(store, beside, window, cx)),
+            mixes: cx.new(|cx| Mixes::new(store, beside, window, cx)),
+            youtube: cx.new(|cx| YoutubeSearch::new(store, window, cx)),
             focus: cx.focus_handle(),
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Brings what is showing up to date; called when the page is opened.
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        if self.store.read(cx).state.discover.is_some() {
+            return;
+        }
+        match self.tab {
+            0 => self.charts.update(cx, |charts, cx| charts.load(cx)),
+            MIXES => self.mixes.update(cx, |mixes, cx| mixes.load(cx)),
+            _ => {}
+        }
+    }
+
+    fn set_tab(&mut self, tab: usize, cx: &mut Context<Self>) {
+        settings::set_number(settings::DISCOVER_TAB, tab as f32);
+        self.tab = tab;
+        self.refresh(cx);
+        cx.notify();
     }
 
     fn follow(&mut self, cx: &mut Context<Self>) {
@@ -274,7 +310,7 @@ impl DiscoverPage {
     }
 
     fn tiles(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let (columns, side) = grid::fit(content_width(window) - self.beside - px(32.));
+        let (columns, side) = grid::fit(content_width(window) - self.beside - px(32.), cx);
         let rows = self.found.len().div_ceil(columns);
         let draw = cx.processor(move |this: &mut Self, range: Range<usize>, _, cx| {
             range
@@ -326,13 +362,12 @@ impl DiscoverPage {
                 },
             ))
         });
-        let bar = h_flex()
-            .flex_none()
-            .justify_between()
-            .px_4()
-            .py_2()
-            .child(div().children(back))
-            .child(div().key_context(ARROWS).child(views));
+        let bar = h_flex().flex_none().justify_between().px_4().py_2().child(div().children(back)).child(
+            h_flex()
+                .gap_3()
+                .children((self.grid && opened.is_none()).then(|| self.size.clone()))
+                .child(div().key_context(ARROWS).child(views)),
+        );
 
         let body = match opened {
             Some(at) => {
@@ -418,6 +453,11 @@ impl DiscoverPage {
     }
 }
 
+/// Whether the Soulseek switch is off.
+fn status_off(page: &DiscoverPage, cx: &App) -> bool {
+    page.store.read(cx).state.discover.is_none()
+}
+
 impl Focusable for DiscoverPage {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
@@ -446,20 +486,32 @@ impl Render for DiscoverPage {
                  Results do not say what is free to copy, so check a release’s licence before you download or share it.",
             ));
 
-        let page = v_flex()
-            .size_full()
-            .min_w_0()
-            .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &Back, _, cx| {
-                if this.opened.take().is_some() {
+        let page =
+            v_flex().size_full().min_w_0().track_focus(&self.focus).on_action(cx.listener(|this, _: &Back, _, cx| {
+                let mix = status_off(this, cx) && this.tab == MIXES && this.mixes.update(cx, |m, cx| m.close(cx));
+                if this.opened.take().is_some() || mix {
                     cx.notify();
                 } else {
                     cx.propagate();
                 }
-            }))
-            .child(header("Discover"))
-            .child(switch);
-        let Some(status) = status else { return page };
+            }));
+        let tabs = status.is_none().then(|| {
+            let tabs = TabBar::new("parts")
+                .segmented()
+                .selected_index(self.tab)
+                .on_click(cx.listener(|this, at: &usize, _, cx| this.set_tab(*at, cx)))
+                .children(TABS.map(|label| Tab::new().label(label)));
+            div().key_context(ARROWS).child(tabs)
+        });
+        let page = page.child(header("Discover").children(tabs)).child(switch);
+        let Some(status) = status else {
+            let body = match self.tab {
+                0 => self.charts.clone().into_any_element(),
+                MIXES => self.mixes.clone().into_any_element(),
+                _ => self.youtube.clone().into_any_element(),
+            };
+            return page.child(div().flex_1().min_h_0().child(body));
+        };
 
         let signed_in = match &status.error {
             Some(error) => error.clone(),

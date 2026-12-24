@@ -4,7 +4,7 @@ members = ["daemon", "gui", "protocol"]
 exclude = ["vendor/cpal"]
 
 [workspace.package]
-version = "3.0.0"
+version = "3.1.0-beta.1"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-only"
@@ -26,6 +26,12 @@ symphonia = { version = "=0.6.1", features = ["flac", "mp3", "isomp4", "aac", "a
 symphonia-adapter-libopus = "=0.3.0"
 cpal = "=0.18.2"
 rtrb = "=0.3.5"
+# Already in the tree with gpui; reads iTunes and Rhythmbox libraries.
+roxmltree = "=0.21.3"
+# Loudness after EBU R128, for volume levelling.
+ebur128 = "=0.1.10"
+# Already in the tree with gpui; the spectrum of the quality check.
+rustfft = "=6.4.1"
 lofty = "=0.26.0"
 rusqlite = { version = "=0.44.0", features = ["bundled"] }
 notify = "=9.0.0"

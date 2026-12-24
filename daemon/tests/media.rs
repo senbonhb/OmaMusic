@@ -908,3 +908,228 @@ esac"#,
     std::fs::write(song.with_extension("lrc"), "[00:03.00]from my file").unwrap();
     assert_eq!(ask(true).lines[0].text, "from my file");
 }
+
+#[test]
+fn a_song_counts_as_played_once_half_of_it_is_heard() {
+    let (daemon, ids) = with_songs("plays", &["a"]);
+    let played = || daemon.send(Command::Listening { days: Some(7) }).listening.unwrap();
+
+    // Seeking near the end hears nothing.
+    daemon.send(Command::PlayTracks { ids: ids.clone(), start: 0 });
+    daemon.send(Command::Seek { position_ms: SECS * 1000 - 100 });
+    daemon.until("over", |s| s.state == PlaybackState::Stopped);
+    assert!(played().is_empty());
+
+    for round in 1..=2 {
+        daemon.send(Command::PlayTracks { ids: ids.clone(), start: 0 });
+        daemon.until("over", |s| s.state == PlaybackState::Stopped);
+        assert_eq!(played()[0].plays, round);
+    }
+    assert_eq!(daemon.send(Command::Listening { days: None }).listening.unwrap(), played());
+}
+
+#[test]
+fn a_youtube_search_lists_what_can_be_saved() {
+    let daemon = Daemon::start("search");
+    let reply = r#"{"entries":[{"id":"aaaaaaaaaaa","title":"Song","channel":"Band","duration":61.0},{"id":"short","title":"A channel"}]}"#;
+    fake_ytdlp(&daemon, reply);
+    let videos = daemon.send(Command::YoutubeSearch { query: " song ".into() }).videos.unwrap();
+    assert_eq!(videos.len(), 1);
+    assert_eq!(videos[0].url, "https://www.youtube.com/watch?v=aaaaaaaaaaa");
+    assert_eq!((videos[0].channel.as_deref(), videos[0].seconds), (Some("Band"), Some(61)));
+    assert!(!daemon.send(Command::YoutubeSearch { query: "  ".into() }).ok);
+}
+
+#[test]
+fn dropped_folders_and_playlists_are_imported_and_songs_can_be_rated() {
+    let (daemon, ids) = with_songs("open", &["a", "b"]);
+    let music = daemon.socket.with_extension("music");
+    let list = daemon.socket.with_extension("m3u");
+    let lines = format!("{0}/b.flac\n{0}/a.flac\n/elsewhere/gone.flac\n", music.display());
+    std::fs::write(&list, lines).unwrap();
+
+    let open = || daemon.send(Command::Open { paths: vec![list.to_string_lossy().into_owned()] });
+    let reply = open();
+    assert!(reply.ok);
+    let said = reply.message.unwrap();
+    assert!(said.starts_with("Imported 1 playlist with 2 songs. 1 song not in your library"), "{said}");
+    open();
+    let library = daemon.send(Command::Library).library.unwrap();
+    assert_eq!(library.playlists.len(), 1, "importing again adds nothing");
+    assert_eq!(library.playlists[0].track_ids, [ids[1], ids[0]]);
+
+    let rating =
+        || daemon.send(Command::Library).library.unwrap().tracks.iter().find(|t| t.id == ids[0]).unwrap().rating;
+    daemon.send(Command::SetRating { id: ids[0], stars: 4 });
+    assert_eq!(rating(), Some(4));
+    assert!(!daemon.send(Command::SetRating { id: ids[0], stars: 6 }).ok);
+    daemon.send(Command::SetRating { id: ids[0], stars: 0 });
+    assert_eq!(rating(), None);
+
+    let songs = vec![music.join("a.flac").to_string_lossy().into_owned()];
+    assert_eq!(daemon.state(Command::Open { paths: songs }).state, PlaybackState::Playing);
+}
+
+/// Writes audio with ffmpeg: `args` are the input and its encoding.
+fn render(out: &Path, args: &[&str]) {
+    let status = Process::new("ffmpeg").args(["-nostdin", "-loglevel", "error", "-y"]).args(args).arg(out).status();
+    assert!(status.unwrap().success(), "ffmpeg {args:?}");
+}
+
+#[test]
+fn a_quality_check_tells_real_lossless_from_made_up() {
+    let daemon = Daemon::start("quality");
+    let music = daemon.socket.with_extension("music");
+    let made = daemon.socket.with_extension("made");
+    std::fs::create_dir_all(&made).unwrap();
+    let noise = "anoisesrc=sample_rate=44100:duration=4:amplitude=0.3:seed=7";
+    let flac = |name: &str| music.join(format!("{name}.flac"));
+    let source = made.join("source.wav");
+    render(&source, &["-f", "lavfi", "-i", noise, "-ac", "2", "-c:a", "pcm_s16le"]);
+    let source = source.to_str().unwrap();
+
+    render(&flac("genuine"), &["-i", source]);
+    render(&made.join("lossy.mp3"), &["-i", source, "-b:a", "128k"]);
+    render(&flac("from-mp3"), &["-i", made.join("lossy.mp3").to_str().unwrap(), "-sample_fmt", "s16"]);
+    render(&flac("padded"), &["-i", source, "-sample_fmt", "s32", "-bits_per_raw_sample", "24"]);
+    render(&flac("upsampled"), &["-i", source, "-af", "aresample=96000:filter_size=256:cutoff=0.99"]);
+    // A soft resampler's edge sits higher.
+    render(&flac("upsampled-soft"), &["-i", source, "-af", "aresample=96000"]);
+    // Cut short: the header still promises the whole song.
+    let whole = std::fs::read(flac("genuine")).unwrap();
+    std::fs::write(flac("cut"), &whole[..whole.len() / 2]).unwrap();
+
+    let tracks = || daemon.send(Command::Library).library.unwrap().tracks;
+    daemon.wait(|| tracks().len() == 6, "indexed");
+    assert!(daemon.send(Command::CheckQuality { ids: vec![], again: false }).ok);
+    daemon.until("checked", |s| s.quality.as_ref().is_some_and(|q| !q.running && q.done == 6));
+
+    let results = daemon.send(Command::QualityResults).quality.unwrap();
+    let report = |name: &str| {
+        let id = tracks().iter().find(|t| t.path.ends_with(&format!("{name}.flac"))).unwrap().id;
+        results.iter().find(|r| r.track_id == id).unwrap().report.clone()
+    };
+    let genuine = report("genuine");
+    assert_eq!((genuine.score, genuine.checksum, genuine.edge_hz), (Some(10), Some(true), None), "{genuine:?}");
+    let lossy = report("from-mp3");
+    assert!(lossy.score <= Some(4) && lossy.edge_hz.is_some_and(|hz| hz < 19_500), "{lossy:?}");
+    assert_eq!(report("padded").score, Some(6), "{:?}", report("padded"));
+    for name in ["upsampled", "upsampled-soft"] {
+        assert_eq!(report(name).score, Some(4), "{name}: {:?}", report(name));
+    }
+    assert_eq!(report("cut").score, Some(2), "{:?}", report("cut"));
+
+    let id = tracks()[0].id;
+    let picture = daemon.send(Command::Spectrogram { id }).spectrogram.unwrap();
+    assert_eq!(picture.values.len(), (picture.columns * picture.rows) as usize);
+    let lossy_only = daemon.send(Command::CheckQuality { ids: vec![u64::MAX >> 1], again: true });
+    assert!(!lossy_only.ok);
+}
+
+#[test]
+fn levelling_turns_loud_songs_down_and_is_kept() {
+    let (daemon, ids) = with_songs("levelling", &["a"]);
+    assert!(!daemon.state(Command::Status).levelling, "off until asked for");
+    assert!(daemon.state(Command::SetLevelling { enabled: true }).levelling);
+    daemon.state(Command::PlayTracks { ids, start: 0 });
+    daemon.until("plays", |s| s.position_ms > 200);
+    let off = daemon.state(Command::SetLevelling { enabled: false });
+    assert_eq!((off.levelling, off.state), (false, PlaybackState::Playing));
+}
+
+#[test]
+fn songs_are_measured_even_after_a_check_is_cancelled() {
+    let (daemon, _) = with_songs("measured", &["a", "b", "c"]);
+    assert!(daemon.send(Command::CheckQuality { ids: vec![], again: false }).ok);
+    assert!(daemon.send(Command::CancelQuality).ok);
+    daemon.state(Command::SetLevelling { enabled: true });
+    let db = daemon.socket.with_extension("home").join("data/library.db");
+    let measured = || {
+        let db = rusqlite::Connection::open(&db).unwrap();
+        let sql = "SELECT count(*) FROM loudness WHERE lufs IS NOT NULL";
+        db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap()
+    };
+    daemon.wait(|| measured() == 3, "measured");
+
+    let check = || daemon.send(Command::CheckQuality { ids: vec![], again: false });
+    assert!(check().ok);
+    daemon.until("checked", |s| s.quality.as_ref().is_some_and(|q| !q.running));
+    assert_eq!(check().message.as_deref(), Some("Every lossless song has been checked already."));
+}
+
+/// A list row as YouTube Music sends it.
+fn music_row(title: &str, about: &str, video: &str) -> String {
+    let text = |text: &str| {
+        format!(r#"{{"musicResponsiveListItemFlexColumnRenderer":{{"text":{{"runs":[{{"text":"{text}"}}]}}}}}}"#)
+    };
+    format!(
+        r#"{{"musicResponsiveListItemRenderer":{{"flexColumns":[{},{}],"playlistItemData":{{"videoId":"{video}"}},
+            "thumbnail":{{"musicThumbnailRenderer":{{"thumbnail":{{"thumbnails":
+            [{{"url":"https://yt3.googleusercontent.com/{video}=w120-h120-l90-rj"}}]}}}}}}}}}}"#,
+        text(title),
+        text(about)
+    )
+}
+
+/// Unix only: it stands a script in for `curl`.
+#[cfg(unix)]
+#[test]
+fn a_chart_song_is_taken_from_its_album_and_then_owned() {
+    use std::os::unix::fs::PermissionsExt;
+    let daemon = Daemon::start("charts");
+    let chart = daemon.socket.with_extension("chart");
+    let found = daemon.socket.with_extension("found");
+    let rows =
+        [music_row("Wanted Song", "Singer & Friend", "vvvvvvvvvvv"), music_row("bbbbbbbbbbb", "Singer", "bbbbbbbbbbb")];
+    std::fs::write(&chart, format!("[{}]", rows.join(","))).unwrap();
+    std::fs::write(&found, format!("[{}]", music_row("Wanted Song", "Singer • First Light • 0:03", "aaaaaaaaaaa")))
+        .unwrap();
+    let curl = daemon.socket.with_extension("curl");
+    let script = format!(
+        "#!/bin/sh\ncase \"$*\" in\n*'\"browseId\"'*) cat '{}'; exit;;\n*'\"query\":\"Wanted'*) cat '{}'; exit;;\n\
+         *'\"query\"'*) echo '{{}}'; exit;;\nesac\n\
+         while [ $# -gt 0 ]; do if [ \"$1\" = -o ]; then echo picture > \"$2\"; fi; shift; done\n",
+        chart.display(),
+        found.display()
+    );
+    std::fs::write(&curl, script).unwrap();
+    std::fs::set_permissions(&curl, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fake_ytdlp(&daemon, "{}");
+
+    let chart = || daemon.send(Command::Chart { country: "in".into(), genre: None }).chart.unwrap();
+    let first = chart();
+    assert_eq!((first.songs.len(), first.stale), (2, false));
+    // The one with an album version takes it; the other stays as the chart has it.
+    assert_eq!((first.songs[0].video.as_str(), first.songs[0].album.as_deref()), ("aaaaaaaaaaa", Some("First Light")));
+    assert_eq!((first.songs[1].video.as_str(), first.songs[1].album.as_deref()), ("bbbbbbbbbbb", None));
+    let cover = first.songs[0].cover.clone().expect("cover saved");
+    assert!(Path::new(&cover).is_file());
+    assert_eq!(first.songs[0].track_id, None);
+    assert!(!daemon.send(Command::Chart { country: "../x".into(), genre: None }).ok);
+    assert!(!daemon.send(Command::Chart { country: "us".into(), genre: Some("Polka".into()) }).ok);
+
+    let get = |at: usize| {
+        let song = &first.songs[at];
+        let command =
+            Command::GetSong { title: song.title.clone(), artist: song.artist.clone(), video: song.video.clone() };
+        assert!(daemon.send(command).ok);
+        daemon.until("finished", |s| s.import.as_ref().is_some_and(|i| !i.running)).import.unwrap()
+    };
+    let saved = get(0);
+    assert_eq!((saved.done, saved.error), (1, None));
+    assert_eq!(std::fs::read_to_string(daemon.socket.with_extension("log")).unwrap(), "aaaaaaaaaaa\n");
+    assert!(chart().songs[0].track_id.is_some(), "owned once downloaded");
+    let private = get(1);
+    assert_eq!(private.error.as_deref(), Some("bbbbbbbbbbb was not saved: Private video"));
+
+    // Out of date, and YouTube out of reach: what was saved is shown, and said to be old.
+    let saved = daemon.socket.with_extension("home").join("cache/charts/youtube-in.json");
+    let mut old: serde_json::Value = serde_json::from_slice(&std::fs::read(&saved).unwrap()).unwrap();
+    old["fetched_at"] = 0.into();
+    std::fs::write(&saved, old.to_string()).unwrap();
+    std::fs::write(&curl, "#!/bin/sh\nexit 6\n").unwrap();
+    let offline = chart();
+    assert_eq!((offline.songs.len(), offline.stale), (2, true));
+    let never_saved = daemon.send(Command::Chart { country: "us".into(), genre: None });
+    assert_eq!(never_saved.message.as_deref(), Some("could not reach YouTube Music"));
+}

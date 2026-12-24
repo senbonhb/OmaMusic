@@ -8,6 +8,17 @@ use rusqlite::{Connection, OpenFlags};
 pub const LYRICS_OFFLINE: &str = "lyrics-offline";
 /// Search results are shown as tiles.
 pub const DISCOVER_GRID: &str = "discover-grid";
+/// How narrow a card may be in the grids.
+pub const CARD_SIZE: &str = "card-size";
+/// The stretch of time "Your listening" shows.
+pub const LISTENING_PERIOD: &str = "listening-period";
+/// Which part of Discover was last looked at.
+pub const DISCOVER_TAB: &str = "discover-tab";
+/// The genre and country of the chart on Discover.
+pub const CHART_GENRE: &str = "chart-genre";
+pub const CHART_COUNTRY: &str = "chart-country";
+/// The quality check shows its numbers and a spectrogram.
+pub const DEV_MODE: &str = "dev-mode";
 /// The 2.x window's choices have been brought over.
 const IMPORTED: &str = "imported-2x";
 
@@ -57,6 +68,29 @@ fn old_choices(storage: &Path) -> Vec<(&'static str, bool)> {
 
 pub fn is_set(name: &str) -> bool {
     file(name).is_some_and(|file| file.exists())
+}
+
+/// A choice that is a word.
+pub fn text(name: &str) -> Option<String> {
+    let text = std::fs::read_to_string(file(name)?).ok()?;
+    Some(text.trim().to_string()).filter(|text| !text.is_empty())
+}
+
+pub fn set_text(name: &str, value: &str) {
+    let Some(file) = file(name) else { return };
+    let done = file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&file, value));
+    if let Err(e) = done {
+        eprintln!("cannot save the setting {name}: {e}");
+    }
+}
+
+/// A choice that is a number.
+pub fn number(name: &str) -> Option<f32> {
+    text(name)?.parse().ok()
+}
+
+pub fn set_number(name: &str, value: f32) {
+    set_text(name, &value.to_string());
 }
 
 pub fn set(name: &str, on: bool) {

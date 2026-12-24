@@ -60,7 +60,7 @@ fn words(text: &str) -> Vec<String> {
 }
 
 /// The bare title, and which kind of version it is.
-fn split(title: &str) -> (String, BTreeSet<&'static str>) {
+pub fn split(title: &str) -> (String, BTreeSet<&'static str>) {
     let mut segments = Vec::new();
     let mut rest = title;
     // "Song - 2009 Remaster"
@@ -85,6 +85,25 @@ fn split(title: &str) -> (String, BTreeSet<&'static str>) {
         }
     }
     (name, versions)
+}
+
+/// The names a credit may stand for: all of it, and each party to it.
+fn credits(artists: &str) -> Vec<String> {
+    let mut parties = artists.to_lowercase();
+    for joint in [" feat. ", " ft. ", " featuring ", " & ", " x ", " and ", "; ", ", "] {
+        parties = parties.replace(joint, "\u{1}");
+    }
+    std::iter::once(artists)
+        .chain(parties.split('\u{1}'))
+        .map(|name| words(name).concat())
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+/// Whether two credits have an artist in common, however each joins its names.
+pub fn same_artist(one: &str, other: &str) -> bool {
+    let other = credits(other);
+    credits(one).iter().any(|name| other.contains(name))
 }
 
 pub fn same_title(wanted: &str, found: &str) -> bool {
@@ -168,6 +187,14 @@ mod tests {
         ] {
             assert!(check(&wanted(ours), &found(theirs, "ASHE", 201_000)).is_ok(), "{ours} / {theirs}");
         }
+    }
+
+    #[test]
+    fn matches_artists_however_they_are_joined() {
+        assert!(same_artist("Karan Aujla & MXRCI", "Karan Aujla"));
+        assert!(same_artist("Simon & Garfunkel", "Simon and Garfunkel"));
+        assert!(same_artist("Sachin-Jigar, Arijit Singh & Kumaar", "Arijit Singh"));
+        assert!(!same_artist("Karan Aujla", "Karan Johar"));
     }
 
     #[test]

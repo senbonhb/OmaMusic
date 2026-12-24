@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 
 pub mod audio;
+mod charts;
 #[cfg(target_os = "linux")]
 mod desktop;
 mod discover;
@@ -8,7 +9,9 @@ mod import;
 mod library;
 mod lyrics;
 mod paths;
+mod quality;
 mod server;
+mod transfer;
 
 use crate::audio::engine;
 use crate::library::Library;

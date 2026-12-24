@@ -22,7 +22,7 @@ fn fold(text: &str) -> String {
 }
 
 /// The first-named artist of "A, B".
-fn primary_artist(names: &str) -> &str {
+pub fn primary_artist(names: &str) -> &str {
     let folded = fold(names);
     match WITH_COMMA.iter().find(|name| folded.starts_with(&fold(name))) {
         Some(known) => names.get(..known.len()).unwrap_or(names),
@@ -153,6 +153,8 @@ mod tests {
             has_video: false,
             art_path: None,
             video_url: None,
+            genre: None,
+            rating: None,
         }
     }
 

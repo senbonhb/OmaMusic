@@ -82,12 +82,12 @@ impl Library {
         let tag = if t.quality_tag == QualityTag::Lossless { "LOSSLESS" } else { "COMPRESSED" };
         self.0.db.lock().unwrap().execute(
             "INSERT INTO tracks (path, stamp, title, artist, album, album_artist, track_no, disc_no,
-                year, duration_ms, sample_rate, bit_depth, codec, quality_tag, has_video, art_path)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)
+                year, duration_ms, sample_rate, bit_depth, codec, quality_tag, has_video, art_path, genre)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)
              ON CONFLICT(path) DO UPDATE SET stamp=?2, title=?3, artist=?4, album=?5,
                 album_artist=?6, track_no=?7, disc_no=?8, year=?9, duration_ms=?10,
                 sample_rate=?11, bit_depth=?12, codec=?13, quality_tag=?14, has_video=?15,
-                art_path=?16",
+                art_path=?16, genre=?17",
             params![
                 t.path,
                 stamp,
@@ -104,7 +104,8 @@ impl Library {
                 t.codec,
                 tag,
                 t.has_video,
-                t.art_path
+                t.art_path,
+                t.genre
             ],
         )?;
         Ok(())

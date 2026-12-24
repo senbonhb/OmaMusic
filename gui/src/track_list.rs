@@ -7,7 +7,7 @@ use gpui_kit::component::table::{Column, DataTable, TableDelegate, TableEvent, T
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use omamusic_protocol::{Command, PlaybackState, Track};
+use omamusic_protocol::{Command, PlaybackState, QualityTag, Track};
 
 use crate::shell::{PlaySelected, RemoveSelected};
 use crate::songs::same_song;
@@ -22,6 +22,8 @@ pub enum Rows {
     Songs,
     /// An album's songs, numbered as on the album.
     Album,
+    /// Library songs, each with how often it has been played.
+    Played(Vec<u32>),
     Queue,
     /// Edits are made to the whole playlist, by each row's place in it.
     Playlist {
@@ -35,6 +37,7 @@ pub enum Rows {
 const ALBUM_FROM: Pixels = px(560.);
 const NUMBER: Pixels = px(48.);
 const TIME: Pixels = px(68.);
+const PLAYS: Pixels = px(88.);
 
 pub struct Tracks {
     store: Entity<Store>,
@@ -140,8 +143,10 @@ impl Tracks {
                     .child(button("down", IconName::ArrowDown, "Move down", down).disabled(last))
                     .child(button("remove", IconName::X, "Remove from playlist (Del)", save(without(all, places[row]))))
             }
-            Rows::Songs | Rows::Album => {
+            Rows::Songs | Rows::Album | Rows::Played(_) => {
                 let id = track.id;
+                let rating = track.rating;
+                let lossless = track.quality_tag == QualityTag::Lossless;
                 let menu_store = store.clone();
                 buttons
                     .child(button("next", IconName::ListStart, "Play next", Command::PlayNext { ids: vec![id] }))
@@ -160,11 +165,19 @@ impl Tracks {
                                 .ghost()
                                 .small()
                                 .icon(IconName::Ellipsis)
-                                .tooltip("Add to playlist")
+                                .tooltip("More")
                                 .dropdown_menu(move |mut menu, _, cx| {
                                     let library = menu_store.read(cx).library.clone();
+                                    if lossless {
+                                        let store = menu_store.clone();
+                                        menu = menu
+                                            .item(PopupMenuItem::new("Check quality").on_click(move |_, _, cx| {
+                                                store.update(cx, |store, cx| store.check_quality(vec![id], false, cx));
+                                            }))
+                                            .separator();
+                                    }
                                     if library.playlists.is_empty() {
-                                        return menu.item(
+                                        menu = menu.item(
                                             PopupMenuItem::new("Create a playlist under Playlists").disabled(true),
                                         );
                                     }
@@ -181,7 +194,22 @@ impl Tracks {
                                             },
                                         ));
                                     }
-                                    menu
+                                    menu = menu.separator();
+                                    for stars in (1..=5u8).rev() {
+                                        let store = menu_store.clone();
+                                        let text = format!("Rate {}", "★".repeat(stars.into()));
+                                        menu = menu.item(
+                                            PopupMenuItem::new(text).checked(rating == Some(stars)).on_click(
+                                                move |_, _, cx| {
+                                                    store::send(&store, Command::SetRating { id, stars }, cx)
+                                                },
+                                            ),
+                                        );
+                                    }
+                                    let store = menu_store.clone();
+                                    menu.item(PopupMenuItem::new("Clear rating").disabled(rating.is_none()).on_click(
+                                        move |_, _, cx| store::send(&store, Command::SetRating { id, stars: 0 }, cx),
+                                    ))
                                 }),
                         ),
                     )
@@ -196,9 +224,30 @@ fn without(ids: &[u64], place: usize) -> Vec<u64> {
     ids.iter().enumerate().filter(|(at, _)| *at != place).map(|(_, id)| *id).collect()
 }
 
+/// The artist, with what else is worth knowing at a glance.
+fn subtitle(track: &Track) -> String {
+    let mut text = artist_of(track);
+    if track.has_video {
+        text.push_str(" · video");
+    }
+    if let Some(stars) = track.rating {
+        text.push_str(" · ");
+        text.push_str(&"★".repeat(stars.into()));
+    }
+    text
+}
+
+impl Tracks {
+    /// Whether there is a column between title and time: the album, or the plays, which are
+    /// what their list is for and so stay however narrow it gets.
+    fn middle(&self) -> bool {
+        matches!(self.kind, Rows::Played(_)) || self.width >= ALBUM_FROM
+    }
+}
+
 impl TableDelegate for Tracks {
     fn columns_count(&self, _: &App) -> usize {
-        if self.width < ALBUM_FROM { 4 } else { 5 }
+        if self.middle() { 5 } else { 4 }
     }
 
     fn rows_count(&self, _: &App) -> usize {
@@ -210,7 +259,14 @@ impl TableDelegate for Tracks {
         // leaving room for the scrollbar.
         let buttons = self.buttons_width();
         let rest = (self.width - NUMBER - TIME - buttons - px(16.)).max(px(200.));
-        let album = self.width >= ALBUM_FROM;
+        let album = self.middle();
+        if let Rows::Played(_) = self.kind {
+            match col_ix {
+                1 => return Column::new("title", "Title").width(rest - PLAYS).movable(false),
+                2 => return Column::new("plays", "Plays").width(PLAYS).movable(false),
+                _ => {}
+            }
+        }
         match (col_ix, album) {
             (0, _) => Column::new("index", "#").width(NUMBER).movable(false),
             (1, _) => Column::new("title", "Title").width(if album { rest * 0.6 } else { rest }).movable(false),
@@ -231,7 +287,16 @@ impl TableDelegate for Tracks {
         let current = self.is_current(row_ix, track);
         let muted = cx.theme().muted_foreground;
         let accent = cx.theme().link;
-        let album = self.width >= ALBUM_FROM;
+        let album = self.middle();
+        if let (2, Rows::Played(plays)) = (col_ix, &self.kind) {
+            let plays = plays.get(row_ix).map_or(0, |&n| n as usize);
+            return div()
+                .text_sm()
+                .text_color(muted)
+                .font_features(theme::figures())
+                .child(plays.to_string())
+                .into_any_element();
+        }
         match (col_ix, album) {
             (0, _) => {
                 let mark = if current {
@@ -264,11 +329,7 @@ impl TableDelegate for Tracks {
                                 .when(current, |this| this.font_weight(FontWeight::SEMIBOLD).text_color(accent))
                                 .child(track.title.clone()),
                         )
-                        .child(div().truncate().text_xs().text_color(muted).child(if track.has_video {
-                            format!("{} · video", artist_of(track))
-                        } else {
-                            artist_of(track)
-                        })),
+                        .child(div().truncate().text_xs().text_color(muted).child(subtitle(track))),
                 )
                 .into_any_element(),
             (2, true) => div().truncate().text_color(muted).child(album_of(track)).into_any_element(),
@@ -424,7 +485,7 @@ impl TrackList {
                 Some(&place) => Command::SetPlaylist { id: *id, track_ids: without(all, place) },
                 None => return,
             },
-            Rows::Songs | Rows::Album => return,
+            Rows::Songs | Rows::Album | Rows::Played(_) => return,
         };
         store::send(&self.store, command, cx);
     }
